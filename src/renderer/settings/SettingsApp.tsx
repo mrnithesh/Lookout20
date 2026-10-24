@@ -7,7 +7,8 @@ import type {
   MessageGroup,
   Phase,
   Settings,
-  TimerSnapshot
+  TimerSnapshot,
+  VisionState
 } from '@shared/types'
 import { MESSAGE_GROUPS } from '@shared/types'
 import { BuiltinAvatar } from '@renderer/shared/BuiltinAvatar'
@@ -731,6 +732,90 @@ export function SettingsApp(): JSX.Element {
           <p className="fine-print">
             The pet is a frameless always-on-top window that ignores mouse clicks everywhere except on the pet and its
             buttons.
+          </p>
+        </section>
+
+        <section className="card vision-card">
+          <div className="card-heading">
+            <h2>Camera &amp; Presence (V2)</h2>
+            <span className="avatar-tile-badge">on-device · off by default</span>
+          </div>
+          <div className="privacy-list" style={{ marginBottom: 12 }}>
+            <li>
+              <strong>All processing stays on this device.</strong> Frames are never saved, recorded, or uploaded.
+            </li>
+            <li>We only use a low-resolution frame every ~2 seconds for face presence and rough looking-away detection.</li>
+            <li>Vision is off until you enable it and accept the privacy notice.</li>
+            <li>Works best in good lighting. If it can’t access the camera, it will stay idle.</li>
+          </div>
+          <Toggle
+            label="Enable camera presence detection"
+            hint="Count work time only when you're at the screen; pause if you step away."
+            checked={settings.vision.enabled && settings.vision.privacyAccepted}
+            onChange={(enabled) => {
+              if (enabled && !settings.vision.privacyAccepted) {
+                void window.api.updateSettings({ vision: { ...settings.vision, privacyAccepted: true, enabled: true } })
+              } else {
+                void save({ vision: { ...settings.vision, enabled } })
+              }
+            }}
+          />
+          <Toggle
+            label="Only count work time when a face is present"
+            hint="Inspired by SafeEyes smart pause. If you leave for longer than the threshold, the timer pauses."
+            checked={settings.vision.requireFaceForWork}
+            onChange={(requireFaceForWork) => void save({ vision: { ...settings.vision, requireFaceForWork } })}
+          />
+          <Toggle
+            label="Verify you looked away during breaks"
+            hint="If no looking-away is detected, gently extend the break once (PRD-style)."
+            checked={settings.vision.verifyBreak}
+            onChange={(verifyBreak) => void save({ vision: { ...settings.vision, verifyBreak } })}
+          />
+          <div className="interval-row">
+            <div className="interval-labels">
+              <span>Pause work after being away</span>
+              <NumberField
+                value={settings.vision.awayThresholdSeconds}
+                min={5}
+                max={300}
+                suffix="sec"
+                onCommit={(awayThresholdSeconds) => void save({ vision: { ...settings.vision, awayThresholdSeconds } })}
+              />
+            </div>
+            <RangeField
+              value={settings.vision.awayThresholdSeconds}
+              min={5}
+              max={60}
+              onChange={(awayThresholdSeconds) => void save({ vision: { ...settings.vision, awayThresholdSeconds } })}
+            />
+          </div>
+          <div className="interval-row">
+            <div className="interval-labels">
+              <span>Extend break if not verified</span>
+              <NumberField
+                value={settings.vision.breakExtendSeconds}
+                min={5}
+                max={120}
+                suffix="sec"
+                onCommit={(breakExtendSeconds) => void save({ vision: { ...settings.vision, breakExtendSeconds } })}
+              />
+            </div>
+            <RangeField
+              value={settings.vision.breakExtendSeconds}
+              min={5}
+              max={60}
+              onChange={(breakExtendSeconds) => void save({ vision: { ...settings.vision, breakExtendSeconds } })}
+            />
+          </div>
+          <div className="button-row">
+            <button type="button" className="ghost-button" onClick={() => void window.api.requestVisionPermission()}>
+              Request camera permission / Accept privacy
+            </button>
+          </div>
+          <p className="fine-print">
+            On first enable, your OS may ask for camera permission. All detection runs locally using face-api.js in a
+            hidden window. No images leave your computer.
           </p>
         </section>
 

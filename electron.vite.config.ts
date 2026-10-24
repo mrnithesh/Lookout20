@@ -15,7 +15,10 @@ export default defineConfig({
     plugins: [externalizeDepsPlugin()],
     build: {
       rollupOptions: {
-        input: resolve(__dirname, 'src/preload/index.ts')
+        input: {
+          index: resolve(__dirname, 'src/preload/index.ts'),
+          vision: resolve(__dirname, 'src/preload/vision.ts')
+        }
       }
     }
   },
@@ -32,7 +35,8 @@ export default defineConfig({
       rollupOptions: {
         input: {
           pet: resolve(__dirname, 'src/renderer/pet/index.html'),
-          settings: resolve(__dirname, 'src/renderer/settings/index.html')
+          settings: resolve(__dirname, 'src/renderer/settings/index.html'),
+          vision: resolve(__dirname, 'src/renderer/vision/index.html')
         }
       }
     }

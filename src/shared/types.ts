@@ -38,6 +38,19 @@ export interface PetPosition {
   y: number
 }
 
+export interface VisionSettings {
+  enabled: boolean
+  privacyAccepted: boolean
+  /** Count work time only when a face is present. */
+  requireFaceForWork: boolean
+  /** Consider user away after this many seconds without a face. */
+  awayThresholdSeconds: number
+  /** Verify user looked away during breaks and extend if not. */
+  verifyBreak: boolean
+  /** How many seconds to extend the break if verification fails. */
+  breakExtendSeconds: number
+}
+
 export interface Settings {
   workMinutes: number
   breakSeconds: number
@@ -53,6 +66,18 @@ export interface Settings {
   /** Last dragged position. Null means "use the selected corner". */
   petPosition: PetPosition | null
   stats: Stats
+  vision: VisionSettings
+}
+
+export interface VisionState {
+  available: boolean
+  enabled: boolean
+  hasPermission: boolean | null
+  facePresent: boolean
+  lookingAway: boolean
+  awayMs: number
+  lastSeenAt: number | null
+  error: string | null
 }
 
 export interface AvatarPack {

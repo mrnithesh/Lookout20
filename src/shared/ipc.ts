@@ -22,5 +22,10 @@ export const IPC = {
   importPack: 'avatars:import-pack',
   removeAvatar: 'avatars:remove',
   openAvatarsFolder: 'avatars:open-folder',
-  saveShareCard: 'share:save'
+  saveShareCard: 'share:save',
+  visionState: 'vision:state',
+  visionUpdate: 'vision:update',
+  visionRequestPermission: 'vision:request-permission',
+  visionForceStart: 'vision:force-start',
+  visionReady: 'vision:ready'
 } as const

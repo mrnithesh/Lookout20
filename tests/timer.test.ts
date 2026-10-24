@@ -178,4 +178,35 @@ describe('TimerEngine', () => {
     expect(s.streak).toBe(1)
     expect(s.totalBreaks).toBe(2)
   })
+
+  describe('extendBreak (break verification)', () => {
+    it('only applies during an active countdown', () => {
+      const engine = new TimerEngine(config(), s, T0)
+      expect(engine.extendBreak(T0 + SECOND, 5 * SECOND)).toBe(false)
+      engine.startBreak(T0)
+      expect(engine.extendBreak(T0 + SECOND, 5 * SECOND)).toBe(true)
+      // The deadline moved from T0+20s to T0+25s; one second already elapsed.
+      expect(engine.snapshot(T0 + SECOND).remainingMs).toBe(24 * SECOND)
+    })
+
+    it('caps the total break at three times the configured length', () => {
+      const engine = new TimerEngine(config(), s, T0)
+      engine.startBreak(T0)
+      expect(engine.extendBreak(T0, 45 * SECOND)).toBe(true)
+      expect(engine.snapshot(T0).remainingMs).toBe(60 * SECOND)
+      expect(engine.extendBreak(T0, 5 * SECOND)).toBe(true)
+      expect(engine.snapshot(T0).remainingMs).toBe(60 * SECOND)
+    })
+
+    it('lets an extended countdown finish before counting stats once', () => {
+      const engine = new TimerEngine(config(), s, T0)
+      engine.startBreak(T0)
+      engine.extendBreak(T0, 10 * SECOND)
+      expect(engine.tick(T0 + 29 * SECOND).events).toEqual([])
+      const done = engine.tick(T0 + 30 * SECOND)
+      expect(done.events).toContain('break-complete')
+      expect(engine.getPhase()).toBe('HAPPY')
+      expect(s.totalBreaks).toBe(1)
+    })
+  })
 })

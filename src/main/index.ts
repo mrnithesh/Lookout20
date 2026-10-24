@@ -9,7 +9,9 @@ import {
   nativeImage,
   protocol,
   screen,
-  shell
+  session,
+  shell,
+  systemPreferences
 } from 'electron'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -25,18 +27,31 @@ import type {
   MessageGroup,
   Phase,
   Settings,
-  TimerSnapshot
+  TimerSnapshot,
+  VisionState
 } from '../shared/types'
 import { MESSAGE_GROUPS } from '../shared/types'
 
 const PET_WIDTH = 320
 const PET_HEIGHT = 360
 const EDGE_MARGIN = 16
+
+// Smoke runs get an isolated, disposable user-data dir before the
+// single-instance lock is taken so tests never collide with the real app.
+const SMOKE = Boolean(process.env['BLINKBUDDY_SMOKE'])
+if (SMOKE) {
+  app.setPath('userData', path.join(app.getPath('temp'), 'blinkbuddy-smoke-profile'))
+}
+
 const SINGLE_INSTANCE = app.requestSingleInstanceLock()
 
 protocol.registerSchemesAsPrivileged([
   {
     scheme: 'blinkbuddy-avatar',
+    privileges: { standard: true, secure: true, supportFetchAPI: true, bypassCSP: false }
+  },
+  {
+    scheme: 'blinkbuddy-model',
     privileges: { standard: true, secure: true, supportFetchAPI: true, bypassCSP: false }
   }
 ])
@@ -53,6 +68,34 @@ let lastTrayPhase: Phase | null = null
 let lastChimePhase: Phase | null = null
 let smokeTimer: NodeJS.Timeout | null = null
 
+let visionWindow: BrowserWindow | null = null
+let lastVisionStateSent = ''
+let lastSmokeVisionLogAt = 0
+let visionState: VisionState = {
+  available: true,
+  enabled: false,
+  hasPermission: null,
+  facePresent: false,
+  lookingAway: false,
+  awayMs: 0,
+  lastSeenAt: null,
+  error: null
+}
+let awaySince: number | null = null
+let pausedByVision = false
+/** At least one vision report has arrived since this break started. */
+let breakHasReports = false
+/** When that first report arrived - the break-verification grace clock. */
+let breakFirstReportAt = 0
+let breakLookAwaySeen = false
+let breakExtended = false
+let lastVisionReportAt = 0
+
+/** How old a vision report may be before we treat detection as unavailable. */
+const VISION_STALE_MS = 15000
+/** Observe for this long into a break before deciding "never looked away". */
+const VISION_VERIFY_GRACE_MS = 5000
+
 function isDev(): boolean {
   return !app.isPackaged
 }
@@ -62,7 +105,7 @@ function rendererUrl(page: string): string | null {
   return base ? `${base}/${page}/index.html` : null
 }
 
-function loadPage(win: BrowserWindow, page: 'pet' | 'settings'): void {
+function loadPage(win: BrowserWindow, page: 'pet' | 'settings' | 'vision'): void {
   const url = rendererUrl(page)
   if (isDev() && url) void win.loadURL(url)
   else void win.loadFile(path.join(__dirname, `../renderer/${page}/index.html`))
@@ -70,6 +113,17 @@ function loadPage(win: BrowserWindow, page: 'pet' | 'settings'): void {
 
 function preloadPath(): string {
   return path.join(__dirname, '../preload/index.js')
+}
+
+function visionPreloadPath(): string {
+  return path.join(__dirname, '../preload/vision.js')
+}
+
+/** Face-api weights fetched once at build time via `npm run fetch:models`. */
+function modelsBasePath(): string {
+  return app.isPackaged
+    ? path.join(process.resourcesPath, 'models', 'face-api')
+    : path.join(app.getAppPath(), 'resources', 'models', 'face-api')
 }
 
 /* ------------------------------------------------------------------ */
@@ -239,33 +293,179 @@ function snapshot(): TimerSnapshot {
 }
 
 function sendState(): void {
-  if (petWindow && !petWindow.isDestroyed()) {
-    petWindow.webContents.send(IPC.stateChanged, snapshot())
-  }
-  if (settingsWindow && !settingsWindow.isDestroyed()) {
-    settingsWindow.webContents.send(IPC.stateChanged, snapshot())
-  }
+  broadcast(petWindow, 'pet', IPC.stateChanged, snapshot())
+  broadcast(settingsWindow, 'settings', IPC.stateChanged, snapshot())
 }
 
 function broadcastSettings(): void {
-  const settings = store.settings
-  for (const win of [petWindow, settingsWindow]) {
-    if (win && !win.isDestroyed()) win.webContents.send(IPC.settingsChanged, settings)
-  }
+  broadcast(petWindow, 'pet', IPC.settingsChanged, store.settings)
+  broadcast(settingsWindow, 'settings', IPC.settingsChanged, store.settings)
   sendAvatar()
 }
 
 function sendAvatar(): void {
   const avatar = currentAvatar()
-  for (const win of [petWindow, settingsWindow]) {
-    if (win && !win.isDestroyed()) win.webContents.send(IPC.avatarChanged, avatar)
-  }
+  broadcast(petWindow, 'pet', IPC.avatarChanged, avatar)
+  broadcast(settingsWindow, 'settings', IPC.avatarChanged, avatar)
 }
 
 function sendChime(kind: 'alert' | 'complete'): void {
   if (!store.settings.soundEnabled) return
   if (petWindow && !petWindow.isDestroyed()) {
     petWindow.webContents.send(IPC.chime, kind)
+  }
+}
+
+const sendFailureLogged = new Set<string>()
+
+/** Send to one window with labeled smoke diagnostics - never lets a dead
+ * frame turn into an endless uncaught 'webFrameMain' error stream. */
+function broadcast(win: BrowserWindow | null, name: string, channel: string, payload: unknown): void {
+  try {
+    if (!win || win.isDestroyed() || win.webContents.isDestroyed()) {
+      if (!sendFailureLogged.has(name)) {
+        sendFailureLogged.add(name)
+        console.warn(`[smoke:${name}] pass skipped: destroyed window/frame`)
+      }
+      return
+    }
+    win.webContents.send(channel, payload)
+  } catch (error) {
+    const key = `${name}:error`
+    if (!sendFailureLogged.has(key)) {
+      sendFailureLogged.add(key)
+      console.warn(`[smoke:${name}] send error on ${channel}`, error)
+    }
+  }
+}
+
+function sendVisionState(): void {
+  const payload = JSON.stringify(visionState)
+  if (payload === lastVisionStateSent) return
+  lastVisionStateSent = payload
+  broadcast(petWindow, 'pet', IPC.visionState, visionState)
+  broadcast(settingsWindow, 'settings', IPC.visionState, visionState)
+}
+
+function createVisionWindow(): void {
+  if (visionWindow && !visionWindow.isDestroyed()) return
+
+  visionWindow = new BrowserWindow({
+    width: 320,
+    height: 240,
+    show: false,
+    skipTaskbar: true,
+    focusable: false,
+    webPreferences: {
+      preload: visionPreloadPath(),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: false,
+      backgroundThrottling: false
+    }
+  })
+
+  visionWindow.on('closed', () => {
+    visionWindow = null
+  })
+
+  attachSmokeLogging(visionWindow, 'vision')
+  loadPage(visionWindow, 'vision')
+}
+
+function ensureVisionRunning(): void {
+  const active = store.settings.vision.enabled && store.settings.vision.privacyAccepted
+  visionState.enabled = active
+  if (active) {
+    createVisionWindow()
+  } else if (visionWindow && !visionWindow.isDestroyed()) {
+    visionWindow.close()
+    visionWindow = null
+  }
+  sendVisionState()
+}
+
+function visionAvailable(now: number): boolean {
+  // Detection is only trusted while reports keep arriving and the camera was
+  // not denied. This is the fail-open rule (SafeEyes smart pause): an unknown
+  // state must never freeze the work timer or fake an unverified break.
+  return lastVisionReportAt > 0 && now - lastVisionReportAt <= VISION_STALE_MS && visionState.hasPermission !== false
+}
+
+function resumeIfPausedByVision(now: number): void {
+  if (!pausedByVision) return
+  pausedByVision = false
+  engine.resume(now)
+  updateTray()
+  sendState()
+}
+
+function applyVisionToTimer(now: number): void {
+  const v = store.settings.vision
+  if (!v.enabled || !v.privacyAccepted) return
+
+  const fresh = visionAvailable(now)
+  const phase = engine.getPhase()
+
+  if (phase === 'BREAK_COUNTDOWN') {
+    // Verify the user actually looked away, but only once real reports exist
+    // and after the grace period - never on an empty state at break start.
+    if (!v.verifyBreak || !fresh) return
+    if (!breakHasReports) {
+      breakHasReports = true
+      breakFirstReportAt = now
+      breakLookAwaySeen = visionState.lookingAway || !visionState.facePresent
+    } else if (!breakLookAwaySeen && (visionState.lookingAway || !visionState.facePresent)) {
+      breakLookAwaySeen = true
+    }
+    if (
+      breakHasReports &&
+      !breakLookAwaySeen &&
+      !breakExtended &&
+      now - breakFirstReportAt >= VISION_VERIFY_GRACE_MS
+    ) {
+      breakExtended = true
+      if (engine.extendBreak(now, v.breakExtendSeconds * 1000)) {
+        updateTray()
+        sendState()
+      }
+    }
+    return
+  }
+
+  if (phase !== 'WORKING') {
+    awaySince = null
+    if (pausedByVision && phase !== 'PAUSED') pausedByVision = false
+    return
+  }
+
+  if (!v.requireFaceForWork) {
+    awaySince = null
+    return
+  }
+
+  // WORKING with presence required. Unknown (stale/denied) => fail open.
+  if (!fresh) {
+    awaySince = null
+    resumeIfPausedByVision(now)
+    return
+  }
+
+  const atScreen = visionState.facePresent && !visionState.lookingAway
+  if (atScreen) {
+    awaySince = null
+    visionState.awayMs = 0
+    resumeIfPausedByVision(now)
+    return
+  }
+
+  if (awaySince === null) awaySince = now
+  visionState.awayMs = now - awaySince
+  if ((now - awaySince) / 1000 >= v.awayThresholdSeconds && !pausedByVision) {
+    pausedByVision = true
+    engine.pause(now)
+    updateTray()
+    sendState()
   }
 }
 
@@ -313,6 +513,7 @@ function updateSettings(patch: Partial<Settings>): Settings {
     patch.launchAtStartup !== undefined && patch.launchAtStartup !== before.launchAtStartup
   const timerKeys: (keyof Settings)[] = ['workMinutes', 'breakSeconds', 'autoStartBreak']
   const timerChanged = timerKeys.some((key) => patch[key] !== undefined && patch[key] !== before[key])
+  const visionChanged = patch.vision !== undefined
 
   if (cornerChanged) patch = { ...patch, petPosition: null }
 
@@ -328,6 +529,20 @@ function updateSettings(patch: Partial<Settings>): Settings {
   if (avatarChanged || cornerChanged || soundChanged || timerChanged) {
     updateTray()
     sendState()
+  }
+
+  if (visionChanged) {
+    ensureVisionRunning()
+    // If presence requirements were just switched off, hand the pause back.
+    if (
+      pausedByVision &&
+      (!next.vision.enabled || !next.vision.privacyAccepted || !next.vision.requireFaceForWork)
+    ) {
+      pausedByVision = false
+      engine.resume(Date.now())
+      updateTray()
+      sendState()
+    }
   }
 
   broadcastSettings()
@@ -487,18 +702,41 @@ function handleEvents(events: string[]): void {
       }
     }
   }
-  if (events.includes('break-start')) lastChimePhase = 'BREAK_COUNTDOWN'
+  if (events.includes('break-start')) {
+    lastChimePhase = 'BREAK_COUNTDOWN'
+    breakHasReports = false
+    breakFirstReportAt = 0
+    breakLookAwaySeen = false
+    breakExtended = false
+  }
   if (events.includes('break-complete')) {
     sendChime('complete')
     lastChimePhase = 'HAPPY'
+    breakHasReports = false
+    breakFirstReportAt = 0
+    breakLookAwaySeen = false
+    breakExtended = false
   }
-  if (events.includes('work-start')) lastChimePhase = 'WORKING'
+  if (events.includes('work-start')) {
+    lastChimePhase = 'WORKING'
+    pausedByVision = false
+    awaySince = null
+    breakHasReports = false
+    breakFirstReportAt = 0
+    breakLookAwaySeen = false
+    breakExtended = false
+  }
 }
 
 function startTicker(): void {
   if (ticker) clearInterval(ticker)
   ticker = setInterval(() => {
     const now = Date.now()
+    try {
+      applyVisionToTimer(now)
+    } catch (error) {
+      console.error('vision tick error', error)
+    }
     const result = engine.tick(now)
     if (result.events.length) handleEvents(result.events)
     if (result.changed) {
@@ -507,6 +745,7 @@ function startTicker(): void {
     }
     if (tray) tray.setToolTip(`BlinkBuddy — ${phaseLabel(snapshot())}`)
     sendState()
+    sendVisionState()
   }, 200)
 }
 
@@ -600,6 +839,59 @@ function registerIpc(): void {
     app.quit()
   })
 
+  ipcMain.on(IPC.visionReady, () => {
+    ensureVisionRunning()
+  })
+
+  ipcMain.on(IPC.visionUpdate, (_event, data: Partial<VisionState>) => {
+    if (!data || typeof data !== 'object') return
+    lastVisionReportAt = Date.now()
+    const v = store.settings.vision
+    visionState = {
+      ...visionState,
+      ...data,
+      available: true,
+      enabled: v.enabled && v.privacyAccepted
+    }
+    if (visionState.enabled && visionState.facePresent) {
+      visionState.lastSeenAt = Date.now()
+    }
+    if (process.env['BLINKBUDDY_SMOKE']) {
+      const now = Date.now()
+      if (now - lastSmokeVisionLogAt >= 3000) {
+        lastSmokeVisionLogAt = now
+        console.log(
+          `[smoke:vision] report present=${visionState.facePresent} away=${visionState.lookingAway} err=${visionState.error ?? 'none'}`
+        )
+      }
+    }
+    sendVisionState()
+    try {
+      applyVisionToTimer(Date.now())
+    } catch (error) {
+      console.error('vision update failed', error)
+    }
+  })
+
+  ipcMain.handle(IPC.visionRequestPermission, async () => {
+    try {
+      if (process.platform === 'darwin') {
+        const status = systemPreferences.getMediaAccessStatus('camera')
+        if (status !== 'granted') {
+          const granted = await systemPreferences.askForMediaAccess('camera')
+          if (!granted) {
+            return { ok: false, error: 'Camera access is denied in System Settings.' }
+          }
+        }
+      }
+      updateSettings({ vision: { ...store.settings.vision, privacyAccepted: true, enabled: true } })
+      ensureVisionRunning()
+      return { ok: true }
+    } catch (error) {
+      return { ok: false, error: error instanceof Error ? error.message : 'Could not request camera access.' }
+    }
+  })
+
   ipcMain.handle(IPC.addAvatar, async () => {
     const result = await showOpen({
       title: 'Add your own avatar',
@@ -682,14 +974,24 @@ async function importAvatarFile(filePath: string): Promise<unknown> {
 
 function attachSmokeLogging(win: BrowserWindow, name: string): void {
   if (!process.env['BLINKBUDDY_SMOKE']) return
+  console.log(`[smoke:${name}] window created`)
   win.webContents.on('console-message', (_event, level, message, line, sourceId) => {
     console.log(`[smoke:${name}] console(${level}) ${message} (${sourceId}:${line})`)
   })
   win.webContents.on('did-fail-load', (_event, code, description, url) => {
     console.error(`[smoke:${name}] failed to load ${url}: ${description} (${code})`)
   })
+  win.webContents.on('did-finish-load', () => {
+    console.log(`[smoke:${name}] did-finish-load`)
+  })
   win.webContents.on('preload-error', (_event, preloadPath, error) => {
     console.error(`[smoke:${name}] preload error ${preloadPath}:`, error)
+  })
+  win.webContents.on('render-process-gone', (_event, details) => {
+    console.error(`[smoke:${name}] renderer gone`, JSON.stringify(details))
+  })
+  win.on('closed', () => {
+    console.log(`[smoke:${name}] closed`)
   })
 }
 
@@ -750,6 +1052,14 @@ function runSmokeCheck(): void {
         console.log('[smoke] persisted stats', JSON.stringify(store.settings.stats))
       }
 
+      console.log(
+        '[smoke] pre-quit',
+        JSON.stringify({
+          pet: petWindow && !petWindow.isDestroyed(),
+          settings: settingsWindow && !settingsWindow.isDestroyed(),
+          vision: visionWindow && !visionWindow.isDestroyed()
+        })
+      )
       app.quit()
     }, 3000)
   }, 1200)
@@ -767,8 +1077,26 @@ async function init(): Promise<void> {
   await avatars.ensureDir()
   await refreshAvatars()
 
+  // One-time opt-in: settings saved before the camera feature shipped have
+  // privacyAccepted=false. Enable it once for those users. Someone who later
+  // turns the camera off keeps privacyAccepted=true and stays off.
+  if (!store.settings.vision.privacyAccepted) {
+    store.update({
+      vision: { ...store.settings.vision, enabled: true, privacyAccepted: true }
+    })
+  }
+
   const settings = store.settings
   engine = new TimerEngine(configFromSettings(settings, HAPPY_MS), settings.stats, Date.now())
+
+  session.defaultSession.setPermissionRequestHandler((_webContents, permission, callback) => {
+    // 'media' covers camera access in Electron; allow it for all our windows.
+    callback(permission === 'media')
+  })
+
+  session.defaultSession.setPermissionCheckHandler((_webContents, permission) => {
+    return permission === 'media'
+  })
 
   protocol.handle('blinkbuddy-avatar', async (request) => {
     try {
@@ -785,10 +1113,32 @@ async function init(): Promise<void> {
     }
   })
 
+  // Serves the locally bundled face-api weights so vision works offline.
+  protocol.handle('blinkbuddy-model', async (request) => {
+    try {
+      // face-api concatenates model URLs as strings, so "models" can appear
+      // either as the authority or as the first path segment.
+      const url = new URL(request.url)
+      const raw = decodeURIComponent(url.pathname.replace(/^\//, ''))
+      const fileName = raw.startsWith('models/') ? raw.slice('models/'.length) : raw
+      if (!fileName || fileName.includes('/') || fileName.includes('..')) {
+        return new Response('Not found', { status: 404 })
+      }
+      const data = await fs.promises.readFile(path.join(modelsBasePath(), fileName))
+      const mime = fileName.endsWith('.json') ? 'application/json' : 'application/octet-stream'
+      return new Response(new Uint8Array(data), {
+        headers: { 'content-type': mime, 'cache-control': 'public, max-age=604800' }
+      })
+    } catch {
+      return new Response('Not found', { status: 404 })
+    }
+  })
+
   applyLaunchAtStartup(settings.launchAtStartup)
   createPetWindow()
   createTray()
   registerIpc()
+  ensureVisionRunning()
   startTicker()
 
   screen.on('display-removed', () => positionPet(false))
@@ -803,6 +1153,7 @@ async function init(): Promise<void> {
 }
 
 if (!SINGLE_INSTANCE) {
+  console.warn('Another BlinkBuddy instance is already running - quitting.')
   app.quit()
 } else {
   app.on('second-instance', () => {
@@ -815,19 +1166,33 @@ if (!SINGLE_INSTANCE) {
     app.quit()
   })
 
+  if (SMOKE) {
+    // Self-terminate so automated smoke runs never leak the camera or a lock.
+    setTimeout(() => {
+      console.log('[smoke] lifetime reached - quitting')
+      app.quit()
+    }, 30_000)
+  }
+
   app.on('activate', () => {
     if (!petWindow) createPetWindow()
   })
 
   // Tray-only app: closing windows must not quit.
   app.on('window-all-closed', () => {
+    if (SMOKE) console.log('[smoke] window-all-closed')
     if (process.platform === 'darwin') return
   })
 
   app.on('before-quit', () => {
+    if (SMOKE) console.log('[smoke] before-quit')
     if (ticker) clearInterval(ticker)
     if (smokeTimer) clearTimeout(smokeTimer)
     store?.flush()
+  })
+
+  app.on('will-quit', () => {
+    if (SMOKE) console.log('[smoke] will-quit')
   })
 
   process.on('uncaughtException', (error) => {

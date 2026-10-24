@@ -14,6 +14,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "icons": "node scripts/generate-icons.mjs",
+    "fetch:models": "node scripts/fetch-vision-models.mjs",
     "pack": "npm run build && electron-builder --dir",
     "dist": "npm run build && electron-builder",
     "dist:win": "npm run build && electron-builder --win",
@@ -21,6 +22,7 @@
     "dist:linux": "npm run build && electron-builder --linux"
   },
   "dependencies": {
+    "face-api.js": "^0.22.2",
     "react": "^18.3.1",
     "react-dom": "^18.3.1"
   },
@@ -52,6 +54,10 @@
       {
         "from": "resources/tray.png",
         "to": "tray.png"
+      },
+      {
+        "from": "resources/models",
+        "to": "models"
       }
     ],
     "mac": {

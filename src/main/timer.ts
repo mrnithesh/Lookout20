@@ -147,6 +147,18 @@ export class TimerEngine {
     return true
   }
 
+  /**
+   * Extend the current break by `ms` milliseconds (break verification).
+   * Only applies during BREAK_COUNTDOWN. Returns false if there is nothing
+   * to extend (wrong phase, or the deadline already passed).
+   */
+  extendBreak(now: number, ms: number): boolean {
+    if (this.phase !== 'BREAK_COUNTDOWN') return false
+    if (now >= this.breakEndsAt) return false
+    this.breakEndsAt = Math.min(this.breakEndsAt + ms, now + this.config.breakMs * 3)
+    return true
+  }
+
   setConfig(next: TimerConfig, now: number): void {
     const prev = this.config
     this.config = next

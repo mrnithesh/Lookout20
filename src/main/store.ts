@@ -17,6 +17,7 @@ function sanitizeSettings(raw: unknown): Settings {
   const statsRaw = isRecord(value.stats) ? value.stats : {}
   const messagesRaw = isRecord(value.messagesByAvatar) ? value.messagesByAvatar : {}
   const positionRaw = isRecord(value.petPosition) ? value.petPosition : null
+  const visionRaw = isRecord(value.vision) ? value.vision : {}
 
   const messagesByAvatar: Settings['messagesByAvatar'] = {}
   for (const [avatarId, groups] of Object.entries(messagesRaw)) {
@@ -28,6 +29,32 @@ function sanitizeSettings(raw: unknown): Settings {
       if (texts.length > 0) clean[group as keyof typeof clean] = texts.slice(0, 50)
     }
     messagesByAvatar[avatarId] = clean
+  }
+
+  const vision = {
+    enabled: typeof visionRaw.enabled === 'boolean' ? visionRaw.enabled : DEFAULT_SETTINGS.vision.enabled,
+    privacyAccepted:
+      typeof visionRaw.privacyAccepted === 'boolean'
+        ? visionRaw.privacyAccepted
+        : DEFAULT_SETTINGS.vision.privacyAccepted,
+    requireFaceForWork:
+      typeof visionRaw.requireFaceForWork === 'boolean'
+        ? visionRaw.requireFaceForWork
+        : DEFAULT_SETTINGS.vision.requireFaceForWork,
+    awayThresholdSeconds: clamp(
+      Number(visionRaw.awayThresholdSeconds),
+      5,
+      300,
+      DEFAULT_SETTINGS.vision.awayThresholdSeconds
+    ),
+    verifyBreak:
+      typeof visionRaw.verifyBreak === 'boolean' ? visionRaw.verifyBreak : DEFAULT_SETTINGS.vision.verifyBreak,
+    breakExtendSeconds: clamp(
+      Number(visionRaw.breakExtendSeconds),
+      5,
+      120,
+      DEFAULT_SETTINGS.vision.breakExtendSeconds
+    )
   }
 
   return {
@@ -61,7 +88,8 @@ function sanitizeSettings(raw: unknown): Settings {
       streak: clamp(Number(statsRaw.streak), 0, Number.MAX_SAFE_INTEGER, 0),
       lastBreakDate: typeof statsRaw.lastBreakDate === 'string' ? statsRaw.lastBreakDate : null,
       totalBreaks: clamp(Number(statsRaw.totalBreaks), 0, Number.MAX_SAFE_INTEGER, 0)
-    }
+    },
+    vision
   }
 }
 

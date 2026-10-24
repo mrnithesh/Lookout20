@@ -1,13 +1,23 @@
 import type {
   AvatarPack,
   MessageGroup,
-  Settings
+  Settings,
+  VisionSettings
 } from './types'
 
 export const WORK_MINUTES_DEFAULT = 20
 export const BREAK_SECONDS_DEFAULT = 20
 export const HAPPY_MS = 9000
 export const SNOOZE_MS = 5 * 60 * 1000
+
+export const DEFAULT_VISION: VisionSettings = {
+  enabled: true,
+  privacyAccepted: true,
+  requireFaceForWork: true,
+  awayThresholdSeconds: 20,
+  verifyBreak: true,
+  breakExtendSeconds: 20
+}
 
 export const DEFAULT_SETTINGS: Settings = {
   workMinutes: WORK_MINUTES_DEFAULT,
@@ -26,7 +36,8 @@ export const DEFAULT_SETTINGS: Settings = {
     streak: 0,
     lastBreakDate: null,
     totalBreaks: 0
-  }
+  },
+  vision: { ...DEFAULT_VISION }
 }
 
 const sharedCounting = [
@@ -140,4 +151,3 @@ export function builtinAvatars(): AvatarPack[] {
     }
   ]
 }
-

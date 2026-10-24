@@ -5,7 +5,8 @@ import type {
   Bootstrap,
   ChimeKind,
   Settings,
-  TimerSnapshot
+  TimerSnapshot,
+  VisionState
 } from '../shared/types'
 
 export interface BlinkBuddyApi {
@@ -20,6 +21,7 @@ export interface BlinkBuddyApi {
   onSettings: (callback: (settings: Settings) => void) => () => void
   onAvatar: (callback: (avatar: AvatarPack) => void) => () => void
   onChime: (callback: (kind: ChimeKind) => void) => () => void
+  onVision: (callback: (state: VisionState) => void) => () => void
   startBreak: () => void
   snooze: () => void
   skip: () => void
@@ -38,6 +40,7 @@ export interface BlinkBuddyApi {
   removeAvatar: (id: string) => Promise<{ ok: boolean; error?: string; avatars?: AvatarPack[] }>
   openAvatarsFolder: () => Promise<boolean>
   saveShareCard: (dataUrl: string) => Promise<{ ok: boolean; path?: string; error?: string; canceled?: boolean }>
+  requestVisionPermission: () => Promise<{ ok: boolean; error?: string }>
 }
 
 export interface AvatarResult {
@@ -71,6 +74,11 @@ const api: BlinkBuddyApi = {
     ipcRenderer.on(IPC.chime, handler)
     return () => ipcRenderer.removeListener(IPC.chime, handler)
   },
+  onVision: (callback) => {
+    const handler = (_event: Electron.IpcRendererEvent, state: VisionState): void => callback(state)
+    ipcRenderer.on(IPC.visionState, handler)
+    return () => ipcRenderer.removeListener(IPC.visionState, handler)
+  },
   startBreak: () => ipcRenderer.send(IPC.startBreak),
   snooze: () => ipcRenderer.send(IPC.snooze),
   skip: () => ipcRenderer.send(IPC.skip),
@@ -88,7 +96,8 @@ const api: BlinkBuddyApi = {
   importPack: () => ipcRenderer.invoke(IPC.importPack),
   removeAvatar: (id) => ipcRenderer.invoke(IPC.removeAvatar, id),
   openAvatarsFolder: () => ipcRenderer.invoke(IPC.openAvatarsFolder),
-  saveShareCard: (dataUrl) => ipcRenderer.invoke(IPC.saveShareCard, dataUrl)
+  saveShareCard: (dataUrl) => ipcRenderer.invoke(IPC.saveShareCard, dataUrl),
+  requestVisionPermission: () => ipcRenderer.invoke(IPC.visionRequestPermission)
 }
 
 contextBridge.exposeInMainWorld('api', api)
