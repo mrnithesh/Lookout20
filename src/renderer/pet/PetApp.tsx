@@ -10,6 +10,7 @@ import type {
 } from '@shared/types'
 import { BuiltinAvatar } from '@renderer/shared/BuiltinAvatar'
 import { useChime } from '@renderer/shared/audio'
+import { DEFAULT_REDIRECT_MESSAGES } from '@shared/defaults'
 
 interface Bubble {
   group: MessageGroup
@@ -115,10 +116,16 @@ export function PetApp(): JSX.Element | null {
   const remainingMs = state ? Math.max(0, state.remainingMs - (clock - receivedAt.current)) : 0
   const secondsLeft = Math.ceil(remainingMs / 1000)
 
-  const showBubble = (group: MessageGroup, durationMs: number): void => {
+  const showBubble = (group: MessageGroup, durationMs: number, restoreCounting = false): void => {
     const pack = avatarRef.current
     if (!pack) return
-    const raw = pick(pack.messages[group] ?? [])
+    // Packs made before the redirect group (rare) fall back to the share pool.
+    const pool = pack.messages[group]?.length
+      ? pack.messages[group]
+      : group === 'redirect'
+        ? DEFAULT_REDIRECT_MESSAGES
+        : []
+    const raw = pick(pool)
     if (!raw) return
     if (bubbleTimer.current) {
       window.clearTimeout(bubbleTimer.current)
@@ -133,9 +140,22 @@ export function PetApp(): JSX.Element | null {
         bubbleRef.current = null
         setBubble(null)
         bubbleTimer.current = null
+        // A transient bubble over a running countdown hands the sticky
+        // countdown bubble back, so the seconds stay visible.
+        if (restoreCounting && stateRef.current?.phase === 'BREAK_COUNTDOWN') showBubble('counting', 0)
       }, durationMs)
     }
   }
+
+  // Vision nudge: the break is running but detection says we are still glued
+  // to the screen. Main asks the pet to say so - and to sound the part.
+  useEffect(() => {
+    return window.api.onNudge(() => {
+      if (stateRef.current?.phase !== 'BREAK_COUNTDOWN') return
+      showBubble('redirect', 5000, true)
+    })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   useEffect(() => {
     if (!state || !avatar) return
@@ -222,7 +242,8 @@ export function PetApp(): JSX.Element | null {
 
   const phase = state?.phase ?? 'WORKING'
   const avatarState = visualState(phase)
-  const motion = avatar?.motion[avatarState] ?? 'breathe'
+  const nudging = bubble?.group === 'redirect'
+  const motion = nudging ? 'shake' : avatar?.motion[avatarState] ?? 'breathe'
   const streamImage = avatar && !avatar.builtin ? avatar.states[avatarState] ?? avatar.fallback : null
 
   const resolve = (raw: string): string =>

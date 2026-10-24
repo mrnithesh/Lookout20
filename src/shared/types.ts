@@ -13,13 +13,13 @@ export type AvatarState = 'idle' | 'alert' | 'counting' | 'happy' | 'sleeping'
 
 export const AVATAR_STATES: AvatarState[] = ['idle', 'alert', 'counting', 'happy', 'sleeping']
 
-export type MessageGroup = 'alert' | 'counting' | 'happy' | 'snooze' | 'idle'
+export type MessageGroup = 'alert' | 'counting' | 'happy' | 'snooze' | 'idle' | 'redirect'
 
 export type Motion = 'breathe' | 'bounce' | 'wiggle' | 'dance' | 'shake' | 'tilt'
 
 export const MOTIONS: Motion[] = ['breathe', 'bounce', 'wiggle', 'dance', 'shake', 'tilt']
 
-export const MESSAGE_GROUPS: MessageGroup[] = ['alert', 'counting', 'happy', 'snooze', 'idle']
+export const MESSAGE_GROUPS: MessageGroup[] = ['alert', 'counting', 'happy', 'snooze', 'idle', 'redirect']
 
 export type MessageOverrides = Partial<Record<MessageGroup, string[]>>
 
@@ -49,6 +49,8 @@ export interface VisionSettings {
   verifyBreak: boolean
   /** How many seconds to extend the break if verification fails. */
   breakExtendSeconds: number
+  /** Talk to the user (bubble + sound) while they stay on screen during a break. */
+  nudgeDuringBreak: boolean
 }
 
 export interface Settings {
@@ -114,7 +116,7 @@ export interface Bootstrap {
   platform: string
 }
 
-export type ChimeKind = 'alert' | 'complete'
+export type ChimeKind = 'alert' | 'complete' | 'lookaway'
 
 export type TimerEvent =
   | 'alert'

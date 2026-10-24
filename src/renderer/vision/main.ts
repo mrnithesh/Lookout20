@@ -114,10 +114,10 @@ async function start(): Promise<void> {
     void detect()
     detectTimer = window.setInterval(() => void detect(), DETECT_INTERVAL_MS)
   } catch (error) {
-    console.error('[vision] camera start failed', error)
-    const denied =
-      error instanceof DOMException &&
-      (error.name === 'NotAllowedError' || error.name === 'PermissionDeniedError')
+    const name = error instanceof DOMException ? error.name : error instanceof Error ? error.name : 'unknown'
+    const message = error instanceof Error ? error.message : String(error)
+    console.error(`[vision] camera start failed ${name}: ${message}`)
+    const denied = error instanceof DOMException && (error.name === 'NotAllowedError' || error.name === 'PermissionDeniedError')
     report({
       hasPermission: false,
       facePresent: false,

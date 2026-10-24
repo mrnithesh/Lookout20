@@ -27,5 +27,6 @@ export const IPC = {
   visionUpdate: 'vision:update',
   visionRequestPermission: 'vision:request-permission',
   visionForceStart: 'vision:force-start',
-  visionReady: 'vision:ready'
+  visionReady: 'vision:ready',
+  petNudge: 'pet:nudge'
 } as const

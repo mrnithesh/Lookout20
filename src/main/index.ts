@@ -23,6 +23,7 @@ import { HAPPY_MS, SNOOZE_MS } from '../shared/defaults'
 import type {
   AvatarPack,
   Bootstrap,
+  ChimeKind,
   Corner,
   MessageGroup,
   Phase,
@@ -44,6 +45,9 @@ if (SMOKE) {
 }
 
 const SINGLE_INSTANCE = app.requestSingleInstanceLock()
+
+/** Smoke-only mode: synthetic vision reports drive the timer (no camera). */
+const SYNTHETIC_VISION = process.env['BLINKBUDDY_SMOKE'] === 'pause' || process.env['BLINKBUDDY_SMOKE'] === 'nudge'
 
 protocol.registerSchemesAsPrivileged([
   {
@@ -89,12 +93,16 @@ let breakHasReports = false
 let breakFirstReportAt = 0
 let breakLookAwaySeen = false
 let breakExtended = false
+/** When the last "you are still here" nudge went out this break (0 = none). */
+let breakNudgedAt = 0
 let lastVisionReportAt = 0
 
 /** How old a vision report may be before we treat detection as unavailable. */
 const VISION_STALE_MS = 15000
 /** Observe for this long into a break before deciding "never looked away". */
 const VISION_VERIFY_GRACE_MS = 5000
+/** Repeat the on-screen nudge at most every 10 seconds during a break. */
+const BREAK_NUDGE_INTERVAL_MS = 10000
 
 function isDev(): boolean {
   return !app.isPackaged
@@ -309,7 +317,7 @@ function sendAvatar(): void {
   broadcast(settingsWindow, 'settings', IPC.avatarChanged, avatar)
 }
 
-function sendChime(kind: 'alert' | 'complete'): void {
+function sendChime(kind: ChimeKind): void {
   if (!store.settings.soundEnabled) return
   if (petWindow && !petWindow.isDestroyed()) {
     petWindow.webContents.send(IPC.chime, kind)
@@ -345,6 +353,36 @@ function sendVisionState(): void {
   lastVisionStateSent = payload
   broadcast(petWindow, 'pet', IPC.visionState, visionState)
   broadcast(settingsWindow, 'settings', IPC.visionState, visionState)
+}
+
+/** Ingest one vision report: merge state, broadcast, and feed the timer. */
+function applyVisionReport(patch: Partial<VisionState>): void {
+  lastVisionReportAt = Date.now()
+  const v = store.settings.vision
+  visionState = {
+    ...visionState,
+    ...patch,
+    available: true,
+    enabled: v.enabled && v.privacyAccepted
+  }
+  if (visionState.enabled && visionState.facePresent) {
+    visionState.lastSeenAt = Date.now()
+  }
+  if (process.env['BLINKBUDDY_SMOKE']) {
+    const now = Date.now()
+    if (now - lastSmokeVisionLogAt >= 3000) {
+      lastSmokeVisionLogAt = now
+      console.log(
+        `[smoke:vision] report present=${visionState.facePresent} away=${visionState.lookingAway} err=${visionState.error ?? 'none'}`
+      )
+    }
+  }
+  sendVisionState()
+  try {
+    applyVisionToTimer(Date.now())
+  } catch (error) {
+    console.error('vision update failed', error)
+  }
 }
 
 function createVisionWindow(): void {
@@ -400,35 +438,68 @@ function resumeIfPausedByVision(now: number): void {
   sendState()
 }
 
+function nudgeBreak(now: number): void {
+  breakNudgedAt = now
+  sendChime('lookaway')
+  broadcast(petWindow, 'pet', IPC.petNudge, { at: now })
+  if (process.env['BLINKBUDDY_SMOKE']) {
+    console.log('[smoke:vision] nudge sent')
+  }
+}
+
 function applyVisionToTimer(now: number): void {
   const v = store.settings.vision
-  if (!v.enabled || !v.privacyAccepted) return
+  // Synthetic vision simulations run without a live vision window.
+  if (!SYNTHETIC_VISION && (!v.enabled || !v.privacyAccepted)) return
 
   const fresh = visionAvailable(now)
   const phase = engine.getPhase()
 
   if (phase === 'BREAK_COUNTDOWN') {
-    // Verify the user actually looked away, but only once real reports exist
-    // and after the grace period - never on an empty state at break start.
-    if (!v.verifyBreak || !fresh) return
+    if (!fresh) return
+    const awayNow = visionState.lookingAway || !visionState.facePresent
     if (!breakHasReports) {
       breakHasReports = true
       breakFirstReportAt = now
-      breakLookAwaySeen = visionState.lookingAway || !visionState.facePresent
-    } else if (!breakLookAwaySeen && (visionState.lookingAway || !visionState.facePresent)) {
+      breakLookAwaySeen = awayNow
+    } else if (!breakLookAwaySeen && awayNow) {
       breakLookAwaySeen = true
     }
+    const graceMet = now - breakFirstReportAt >= VISION_VERIFY_GRACE_MS
+
+    // Active nudge: bubble + sound while the user is still glued to the screen.
+    if (v.nudgeDuringBreak && !awayNow && graceMet && now - breakNudgedAt >= BREAK_NUDGE_INTERVAL_MS) {
+      nudgeBreak(now)
+    }
+
+    // Enforcement: stretch this break once if no look-away ever happened.
     if (
-      breakHasReports &&
+      v.verifyBreak &&
       !breakLookAwaySeen &&
       !breakExtended &&
-      now - breakFirstReportAt >= VISION_VERIFY_GRACE_MS
+      graceMet
     ) {
       breakExtended = true
       if (engine.extendBreak(now, v.breakExtendSeconds * 1000)) {
         updateTray()
         sendState()
       }
+    }
+    return
+  }
+
+  if (phase === 'PAUSED' && pausedByVision) {
+    // We own this pause: auto-resume when the user is back at the screen.
+    // Detection unknown (stale/denied) also resumes - the pause must never trap.
+    if (!v.requireFaceForWork || !fresh) {
+      awaySince = null
+      resumeIfPausedByVision(now)
+      return
+    }
+    if (visionState.facePresent && !visionState.lookingAway) {
+      awaySince = null
+      visionState.awayMs = 0
+      resumeIfPausedByVision(now)
     }
     return
   }
@@ -708,6 +779,7 @@ function handleEvents(events: string[]): void {
     breakFirstReportAt = 0
     breakLookAwaySeen = false
     breakExtended = false
+    breakNudgedAt = 0
   }
   if (events.includes('break-complete')) {
     sendChime('complete')
@@ -716,6 +788,7 @@ function handleEvents(events: string[]): void {
     breakFirstReportAt = 0
     breakLookAwaySeen = false
     breakExtended = false
+    breakNudgedAt = 0
   }
   if (events.includes('work-start')) {
     lastChimePhase = 'WORKING'
@@ -725,6 +798,7 @@ function handleEvents(events: string[]): void {
     breakFirstReportAt = 0
     breakLookAwaySeen = false
     breakExtended = false
+    breakNudgedAt = 0
   }
 }
 
@@ -845,32 +919,7 @@ function registerIpc(): void {
 
   ipcMain.on(IPC.visionUpdate, (_event, data: Partial<VisionState>) => {
     if (!data || typeof data !== 'object') return
-    lastVisionReportAt = Date.now()
-    const v = store.settings.vision
-    visionState = {
-      ...visionState,
-      ...data,
-      available: true,
-      enabled: v.enabled && v.privacyAccepted
-    }
-    if (visionState.enabled && visionState.facePresent) {
-      visionState.lastSeenAt = Date.now()
-    }
-    if (process.env['BLINKBUDDY_SMOKE']) {
-      const now = Date.now()
-      if (now - lastSmokeVisionLogAt >= 3000) {
-        lastSmokeVisionLogAt = now
-        console.log(
-          `[smoke:vision] report present=${visionState.facePresent} away=${visionState.lookingAway} err=${visionState.error ?? 'none'}`
-        )
-      }
-    }
-    sendVisionState()
-    try {
-      applyVisionToTimer(Date.now())
-    } catch (error) {
-      console.error('vision update failed', error)
-    }
+    applyVisionReport(data)
   })
 
   ipcMain.handle(IPC.visionRequestPermission, async () => {
@@ -999,8 +1048,105 @@ function delay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms))
 }
 
+/**
+ * Smoke-only regression check for presence pause/resume. The vision window is
+ * left disabled so synthetic reports are the only input - this also proves the
+ * fail-open rules without a camera.
+ */
+async function runPauseSim(): Promise<void> {
+  console.log('[smoke:pause] sim start (vision window off; reports are synthetic)')
+  // Real camera reports must not race the synthetic ones.
+  store.update({
+    vision: {
+      ...store.settings.vision,
+      enabled: false,
+      requireFaceForWork: true,
+      awayThresholdSeconds: 5
+    }
+  })
+  ensureVisionRunning()
+  await delay(300)
+
+  const deliver = (facePresent: boolean, lookingAway = false): void =>
+    applyVisionReport({ facePresent, lookingAway, hasPermission: true })
+
+  const phasePresent = (): void => {
+    deliver(true)
+    console.log('[smoke:pause] presence ok, phase:', engine.getPhase())
+  }
+  phasePresent()
+  await delay(400)
+
+  // User walks away: 5 s threshold -> expect PAUSED by vision.
+  const awayStart = Date.now()
+  let awayLoop = 0
+  while (Date.now() - awayStart < 7000) {
+    deliver(false)
+    awayLoop += 1
+    if (engine.getPhase() === 'PAUSED') break
+    await delay(400)
+  }
+  const pausedOk = engine.getPhase() === 'PAUSED' && pausedByVision
+  console.log(`[smoke:pause] pause after ${awayLoop} away reports: paused=${pausedOk} expected=true`)
+
+  // User returns: expect PAUSED -> WORKING again (the regression Fix).
+  const backStart = Date.now()
+  while (Date.now() - backStart < 4000) {
+    deliver(true)
+    if (engine.getPhase() === 'WORKING' && !pausedByVision) break
+    await delay(400)
+  }
+  const resumedOk = engine.getPhase() === 'WORKING' && !pausedByVision
+  console.log(`[smoke:pause] user returned: resumed=${resumedOk} expected=true`)
+
+  console.log(`[smoke:pause] ${pausedOk && resumedOk ? 'PASS' : 'FAIL'}`)
+}
+
+/**
+ * Smoke-only check for break nudging + extension. Synthetic "still on screen"
+ * reports run through a real break: expect one nudge (bubble + chime) and a
+ * one-time extension once the grace period passes.
+ */
+async function runNudgeSim(): Promise<void> {
+  console.log('[smoke:nudge] sim start (vision window off; reports are synthetic)')
+  store.update({
+    vision: { ...store.settings.vision, enabled: false, requireFaceForWork: true }
+  })
+  ensureVisionRunning()
+  await delay(300)
+
+  engine.startBreak(Date.now())
+  await delay(300)
+  const deliver = (): void => applyVisionReport({ facePresent: true, lookingAway: false, hasPermission: true })
+
+  const deadline = Date.now() + 12_000
+  while (Date.now() < deadline && !(breakNudgedAt > 0 && breakExtended)) {
+    deliver()
+    await delay(400)
+  }
+
+  const snap = engine.snapshot(Date.now())
+  console.log(
+    `[smoke:nudge] nudged=${breakNudgedAt > 0} extended=${breakExtended} phase=${snap.phase} remainingMs=${snap.remainingMs}`
+  )
+  const pass = breakNudgedAt > 0 && breakExtended && snap.phase === 'BREAK_COUNTDOWN' && snap.remainingMs > 15_000
+  console.log(`[smoke:nudge] ${pass ? 'PASS' : 'FAIL'}`)
+}
+
 function runSmokeCheck(): void {
   setTimeout(() => {
+    if (process.env['BLINKBUDDY_SMOKE'] === 'pause') {
+      void runPauseSim().then(() => app.quit())
+      return
+    }
+    if (process.env['BLINKBUDDY_SMOKE'] === 'nudge') {
+      void runNudgeSim().then(() => app.quit())
+      return
+    }
+    // Sim variants persist their settings tweaks into the disposable profile;
+    // real-camera runs always restart from the on-by-default vision state.
+    store.update({ vision: { ...store.settings.vision, enabled: true } })
+    ensureVisionRunning()
     createSettingsWindow()
     setTimeout(async () => {
       const targets: Array<[string, BrowserWindow | null]> = [

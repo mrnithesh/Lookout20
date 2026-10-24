@@ -36,6 +36,10 @@ export function playChime(kind: ChimeKind, volume: number): void {
     if (kind === 'alert') {
       note(ctx, 660, now, 0.35, v)
       note(ctx, 880, now + 0.22, 0.5, v)
+    } else if (kind === 'lookaway') {
+      // Two quick high taps so it reads as "hey, far away!", not an alarm.
+      note(ctx, 988, now, 0.1, v * 1.15)
+      note(ctx, 740, now + 0.14, 0.14, v * 1.15)
     } else {
       note(ctx, 587.33, now, 0.3, v)
       note(ctx, 739.99, now + 0.16, 0.3, v)

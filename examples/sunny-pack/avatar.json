@@ -20,6 +20,7 @@
     "counting": ["{seconds} seconds left. Soak up the distance.", "Nice and easy… {seconds} to go."],
     "happy": ["Sunny is glowing. Your eyes say thanks!", "That's {streak} in a row. Keep shining."],
     "snooze": ["Sunny will nudge you in 5 minutes."],
-    "idle": ["Sunny is keeping an eye on your eyes.", "Blink, breathe, sip some water."]
+    "idle": ["Sunny is keeping an eye on your eyes.", "Blink, breathe, sip some water."],
+    "redirect": ["Sunny miss! Look far away, not at the screen!", "Eyes forward - distance is the whole point!"]
   }
 }

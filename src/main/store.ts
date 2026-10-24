@@ -49,6 +49,10 @@ function sanitizeSettings(raw: unknown): Settings {
     ),
     verifyBreak:
       typeof visionRaw.verifyBreak === 'boolean' ? visionRaw.verifyBreak : DEFAULT_SETTINGS.vision.verifyBreak,
+    nudgeDuringBreak:
+      typeof visionRaw.nudgeDuringBreak === 'boolean'
+        ? visionRaw.nudgeDuringBreak
+        : DEFAULT_SETTINGS.vision.nudgeDuringBreak,
     breakExtendSeconds: clamp(
       Number(visionRaw.breakExtendSeconds),
       5,

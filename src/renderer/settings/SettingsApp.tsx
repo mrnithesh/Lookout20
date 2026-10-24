@@ -19,7 +19,8 @@ const GROUP_LABELS: Record<MessageGroup, string> = {
   counting: 'Countdown',
   happy: 'Finished',
   snooze: 'Snoozed',
-  idle: 'Idle chatter'
+  idle: 'Idle chatter',
+  redirect: 'Stay-at-screen nudges'
 }
 
 const PHASE_LABELS: Record<Phase, string> = {
@@ -771,6 +772,12 @@ export function SettingsApp(): JSX.Element {
             hint="If no looking-away is detected, gently extend the break once (PRD-style)."
             checked={settings.vision.verifyBreak}
             onChange={(verifyBreak) => void save({ vision: { ...settings.vision, verifyBreak } })}
+          />
+          <Toggle
+            label="Nudge me if I stay on screen during a break"
+            hint="The pet speaks up (message + short sound) until you actually look away."
+            checked={settings.vision.nudgeDuringBreak}
+            onChange={(nudgeDuringBreak) => void save({ vision: { ...settings.vision, nudgeDuringBreak } })}
           />
           <div className="interval-row">
             <div className="interval-labels">

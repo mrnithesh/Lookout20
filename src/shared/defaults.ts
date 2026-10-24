@@ -16,7 +16,8 @@ export const DEFAULT_VISION: VisionSettings = {
   requireFaceForWork: true,
   awayThresholdSeconds: 20,
   verifyBreak: true,
-  breakExtendSeconds: 20
+  breakExtendSeconds: 20,
+  nudgeDuringBreak: true
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -75,21 +76,34 @@ const sharedIdle = [
   'Posture check! Feet flat, shoulders down.'
 ]
 
+const sharedRedirect = [
+  'Eyes off the screen! Look far away.',
+  'The whole point is distance — find something 20 feet away!',
+  'Still here? Look at the far wall or out the window.',
+  'No peeking! Distance is the fix. {seconds} to go.',
+  'Look far away — the break only counts out there.'
+]
+
 export function defaultMessages(flavor: {
   alert?: string[]
   counting?: string[]
   happy?: string[]
   snooze?: string[]
   idle?: string[]
+  redirect?: string[]
 } = {}): Record<MessageGroup, string[]> {
   return {
     alert: flavor.alert ?? sharedAlert,
     counting: flavor.counting ?? sharedCounting,
     happy: flavor.happy ?? sharedHappy,
     snooze: flavor.snooze ?? sharedSnooze,
-    idle: flavor.idle ?? sharedIdle
+    idle: flavor.idle ?? sharedIdle,
+    redirect: flavor.redirect ?? sharedRedirect
   }
 }
+
+/** Fallback pool for packs that predate the redirect group. */
+export const DEFAULT_REDIRECT_MESSAGES = sharedRedirect
 
 export function builtinAvatars(): AvatarPack[] {
   return [
@@ -104,7 +118,12 @@ export function builtinAvatars(): AvatarPack[] {
         alert: ['Mochi says: eyes up! Look far away.', 'Mrrp! 20 seconds of distance, please.'],
         counting: ['{seconds} seconds. Mochi is watching your eyes relax.', 'Almost there… {seconds}!'],
         happy: ['Purrfect. That’s one happy pair of eyes.', 'Mochi approves. Streak: {streak}!'],
-        idle: ['Mochi is dreaming of laser pointers.', 'Blink blink. Don’t forget to blink!']
+        idle: ['Mochi is dreaming of laser pointers.', 'Blink blink. Don’t forget to blink!'],
+        redirect: [
+          'HEY! Eyes off the screen — far away, not at me!',
+          'Mochi sees you glued to that display. Distant gazing, please!',
+          'No! Look at the far wall. Mochi is watching you…'
+        ]
       })
     },
     {
@@ -118,7 +137,8 @@ export function builtinAvatars(): AvatarPack[] {
         alert: ['Woof! Look 20 feet away for 20 seconds!', 'Biscuit fetched you a break. Eyes up!'],
         counting: ['{seconds} seconds left. Good human!', 'Keep looking far away… {seconds}!'],
         happy: ['Tail wag! Your eyes are happy.', 'Break done. Streak: {streak}. Treat time?'],
-        idle: ['Biscuit is guarding your screen.', 'Walkies for your eyes soon!']
+        idle: ['Biscuit is guarding your screen.', 'Walkies for your eyes soon!'],
+        redirect: ['Woof woof! Screen is not 20 feet away, human!', 'Biscuit is giving you THE look. Distant gazing now!']
       })
     },
     {
@@ -132,7 +152,8 @@ export function builtinAvatars(): AvatarPack[] {
         alert: ['Bloop! Your eyes are drying out. Look far away!', 'Blip bloop. Distance mode, 20 seconds!'],
         counting: ['{seconds} seconds of far-away gazing.', 'Bloop is counting… {seconds}!'],
         happy: ['Bloop! Rehydrated eyes. Nice work.', 'Squishy happy blob. Streak: {streak}!'],
-        idle: ['Bloop just vibes here.', 'Blink! Bloop can’t do it for you.']
+        idle: ['Bloop just vibes here.', 'Blink! Bloop can’t do it for you.'],
+        redirect: ['BLOOP BLOOP! Distance mode is NOT optional!', 'Bloop spies a screen in your face. Look AWAY!']
       })
     },
     {
@@ -146,7 +167,8 @@ export function builtinAvatars(): AvatarPack[] {
         alert: ['SYSTEM ALERT: Eye maintenance required. Look 20 ft away.', 'Optics overheating. Begin 20 second cooldown.'],
         counting: ['Cooldown {seconds}s remaining…', '{seconds} seconds. Optical sensors recovering.'],
         happy: ['Optics optimized. Efficiency +1.', 'Maintenance complete. Streak: {streak}.'],
-        idle: ['Bolt is monitoring your blink rate.', 'Beep. Remember to blink, human.']
+        idle: ['Bolt is monitoring your blink rate.', 'Beep. Remember to blink, human.'],
+        redirect: ['WARNING: human too close to display. Distance cooldown active.', 'Bzzt. Gaze vector rejected. Redirect to 20 ft.']
       })
     }
   ]
