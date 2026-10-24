@@ -179,34 +179,49 @@ describe('TimerEngine', () => {
     expect(s.totalBreaks).toBe(2)
   })
 
-  describe('extendBreak (break verification)', () => {
-    it('only applies during an active countdown', () => {
-      const engine = new TimerEngine(config(), s, T0)
-      expect(engine.extendBreak(T0 + SECOND, 5 * SECOND)).toBe(false)
-      engine.startBreak(T0)
-      expect(engine.extendBreak(T0 + SECOND, 5 * SECOND)).toBe(true)
-      // The deadline moved from T0+20s to T0+25s; one second already elapsed.
-      expect(engine.snapshot(T0 + SECOND).remainingMs).toBe(24 * SECOND)
-    })
-
-    it('caps the total break at three times the configured length', () => {
+  describe('holdBreak / endBreak (stay-on-screen freeze)', () => {
+    it('pins the countdown while held, completes nothing, resumes on release', () => {
       const engine = new TimerEngine(config(), s, T0)
       engine.startBreak(T0)
-      expect(engine.extendBreak(T0, 45 * SECOND)).toBe(true)
-      expect(engine.snapshot(T0).remainingMs).toBe(60 * SECOND)
-      expect(engine.extendBreak(T0, 5 * SECOND)).toBe(true)
-      expect(engine.snapshot(T0).remainingMs).toBe(60 * SECOND)
-    })
-
-    it('lets an extended countdown finish before counting stats once', () => {
-      const engine = new TimerEngine(config(), s, T0)
-      engine.startBreak(T0)
-      engine.extendBreak(T0, 10 * SECOND)
-      expect(engine.tick(T0 + 29 * SECOND).events).toEqual([])
-      const done = engine.tick(T0 + 30 * SECOND)
+      expect(engine.holdBreak(T0 + 5 * SECOND)).toBe(15 * SECOND)
+      // The frozen value holds for any amount of wall time, no re-assertion.
+      expect(engine.snapshot(T0 + 20 * SECOND).remainingMs).toBe(15 * SECOND)
+      expect(engine.holdBreak(T0 + 20 * SECOND)).toBe(15 * SECOND)
+      // A held countdown must not complete even past its original deadline.
+      expect(engine.tick(T0 + 20 * SECOND).events).toEqual([])
+      expect(engine.getPhase()).toBe('BREAK_COUNTDOWN')
+      // Release: counting resumes exactly from the frozen value.
+      expect(engine.resumeBreak(T0 + 20 * SECOND)).toBe(15 * SECOND)
+      expect(engine.snapshot(T0 + 20.5 * SECOND).remainingMs).toBe(15 * SECOND - 500)
+      const done = engine.tick(T0 + 35 * SECOND)
       expect(done.events).toContain('break-complete')
       expect(engine.getPhase()).toBe('HAPPY')
       expect(s.totalBreaks).toBe(1)
+    })
+
+    it('endBreak ends a held countdown immediately on the next tick', () => {
+      const engine = new TimerEngine(config(), s, T0)
+      engine.startBreak(T0)
+      engine.tick(T0 + SECOND)
+      expect(engine.holdBreak(T0 + SECOND)).toBe(19 * SECOND)
+      expect(engine.endBreak(T0 + 10 * SECOND)).toBe(true)
+      expect(engine.snapshot(T0 + 10 * SECOND).remainingMs).toBe(0)
+      const done = engine.tick(T0 + 10 * SECOND)
+      expect(done.events).toContain('break-complete')
+      expect(engine.getPhase()).toBe('HAPPY')
+      expect(s.totalBreaks).toBe(1)
+      // Only meaningful during an active countdown.
+      expect(engine.endBreak(T0 + 11 * SECOND)).toBe(false)
+    })
+
+    it('does nothing outside of a countdown', () => {
+      const engine = new TimerEngine(config(), s, T0)
+      expect(engine.holdBreak(T0)).toBeNull()
+      expect(engine.endBreak(T0)).toBe(false)
+      engine.startBreak(T0)
+      const done = engine.tick(T0 + 25 * SECOND)
+      expect(done.events).toContain('break-complete')
+      expect(engine.holdBreak(T0 + HAPPY)).toBeNull()
     })
   })
 })

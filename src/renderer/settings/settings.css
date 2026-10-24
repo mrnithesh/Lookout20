@@ -423,6 +423,25 @@ button {
   color: #7f8da3;
 }
 
+/* Live "what is the camera doing right now" line in the vision card. */
+.vision-status {
+  margin: 10px 0 0;
+  font-size: 11.5px;
+  color: #7f8da3;
+}
+
+.vision-status-text {
+  color: #b8c6da;
+}
+
+.vision-ok {
+  color: #5eead4;
+}
+
+.vision-error {
+  color: #fca5a5;
+}
+
 .fine-print code,
 .placeholder-help code {
   background: rgba(148, 163, 184, 0.12);

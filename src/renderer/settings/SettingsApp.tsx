@@ -323,6 +323,7 @@ export function SettingsApp(): JSX.Element {
   const [group, setGroup] = useState<MessageGroup>('alert')
   const [dragging, setDragging] = useState(false)
   const [busy, setBusy] = useState<string | null>(null)
+  const [visionStatus, setVisionStatus] = useState<VisionState | null>(null)
   const toastTimer = useRef<number | null>(null)
 
   const notify = useCallback((kind: 'ok' | 'error', message: string): void => {
@@ -348,11 +349,13 @@ export function SettingsApp(): JSX.Element {
     })
     const offSettings = window.api.onSettings((next) => setSettings(next))
     const offAvatar = window.api.onAvatar((next) => setAvatar(next))
+    const offVision = window.api.onVision((next) => setVisionStatus(next))
     return () => {
       cancelled = true
       offState()
       offSettings()
       offAvatar()
+      offVision()
     }
   }, [])
 
@@ -768,14 +771,14 @@ export function SettingsApp(): JSX.Element {
             onChange={(requireFaceForWork) => void save({ vision: { ...settings.vision, requireFaceForWork } })}
           />
           <Toggle
-            label="Verify you looked away during breaks"
-            hint="If no looking-away is detected, gently extend the break once (PRD-style)."
+            label="Freeze break until I look away"
+            hint="The break countdown waits while detection says you're still at the screen, and resumes once you look away."
             checked={settings.vision.verifyBreak}
             onChange={(verifyBreak) => void save({ vision: { ...settings.vision, verifyBreak } })}
           />
           <Toggle
             label="Nudge me if I stay on screen during a break"
-            hint="The pet speaks up (message + short sound) until you actually look away."
+            hint="While the countdown is frozen, the pet speaks up (message + short sound) until you actually look away."
             checked={settings.vision.nudgeDuringBreak}
             onChange={(nudgeDuringBreak) => void save({ vision: { ...settings.vision, nudgeDuringBreak } })}
           />
@@ -799,7 +802,7 @@ export function SettingsApp(): JSX.Element {
           </div>
           <div className="interval-row">
             <div className="interval-labels">
-              <span>Extend break if not verified</span>
+              <span>Max hold while you stay on screen</span>
               <NumberField
                 value={settings.vision.breakExtendSeconds}
                 min={5}
@@ -815,6 +818,26 @@ export function SettingsApp(): JSX.Element {
               onChange={(breakExtendSeconds) => void save({ vision: { ...settings.vision, breakExtendSeconds } })}
             />
           </div>
+          <p className="vision-status">
+            Camera status:{' '}
+            {visionStatus && visionStatus.error ? (
+              <span className="vision-status-text vision-error">{visionStatus.error}</span>
+            ) : settings.vision.enabled && settings.vision.privacyAccepted ? (
+              visionStatus && visionStatus.available ? (
+                <span className="vision-status-text vision-ok">
+                  {visionStatus.facePresent && !visionStatus.lookingAway
+                    ? 'watching · you are at the screen'
+                    : 'watching · you are away'}
+                </span>
+              ) : (
+                <span className="vision-status-text">
+                  {visionStatus?.hasPermission === false ? 'camera permission needed' : 'starting…'}
+                </span>
+              )
+            ) : (
+              <span className="vision-status-text">off</span>
+            )}
+          </p>
           <div className="button-row">
             <button type="button" className="ghost-button" onClick={() => void window.api.requestVisionPermission()}>
               Request camera permission / Accept privacy

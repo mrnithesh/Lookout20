@@ -16,7 +16,7 @@ export const DEFAULT_VISION: VisionSettings = {
   requireFaceForWork: true,
   awayThresholdSeconds: 20,
   verifyBreak: true,
-  breakExtendSeconds: 20,
+  breakExtendSeconds: 40,
   nudgeDuringBreak: true
 }
 

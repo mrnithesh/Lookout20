@@ -4,6 +4,7 @@ import type {
   AvatarPack,
   AvatarState,
   MessageGroup,
+  PetNudgeEvent,
   Phase,
   Settings,
   TimerSnapshot
@@ -116,6 +117,15 @@ export function PetApp(): JSX.Element | null {
   const remainingMs = state ? Math.max(0, state.remainingMs - (clock - receivedAt.current)) : 0
   const secondsLeft = Math.ceil(remainingMs / 1000)
 
+  const clearBubble = (): void => {
+    if (bubbleTimer.current) {
+      window.clearTimeout(bubbleTimer.current)
+      bubbleTimer.current = null
+    }
+    bubbleRef.current = null
+    setBubble(null)
+  }
+
   const showBubble = (group: MessageGroup, durationMs: number, restoreCounting = false): void => {
     const pack = avatarRef.current
     if (!pack) return
@@ -147,12 +157,25 @@ export function PetApp(): JSX.Element | null {
     }
   }
 
-  // Vision nudge: the break is running but detection says we are still glued
-  // to the screen. Main asks the pet to say so - and to sound the part.
+  // Vision break events: the countdown is frozen/nagged while the user keeps
+  // looking at the screen, and the pet is the voice of both. Holding shows a
+  // sticky redirect bubble (with frozen digits); nudging refreshes it with a
+  // short sound; releasing hands the counting bubble back.
   useEffect(() => {
-    return window.api.onNudge(() => {
+    return window.api.onNudge((event: PetNudgeEvent) => {
+      if (event.kind === 'release') {
+        if (bubbleRef.current?.group === 'redirect') clearBubble()
+        if (stateRef.current?.phase === 'BREAK_COUNTDOWN') showBubble('counting', 0)
+        return
+      }
       if (stateRef.current?.phase !== 'BREAK_COUNTDOWN') return
-      showBubble('redirect', 5000, true)
+      if (event.kind === 'hold') {
+        showBubble('redirect', 0)
+        return
+      }
+      // kind === 'nudge': refresh the held bubble, or drop a transient nag
+      // (transient only happens when holding is switched off).
+      showBubble('redirect', bubbleRef.current?.group === 'redirect' ? 0 : 5000, true)
     })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])

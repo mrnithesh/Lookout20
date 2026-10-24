@@ -4,6 +4,7 @@ import type {
   AvatarPack,
   Bootstrap,
   ChimeKind,
+  PetNudgeEvent,
   Settings,
   TimerSnapshot,
   VisionState
@@ -22,8 +23,8 @@ export interface BlinkBuddyApi {
   onAvatar: (callback: (avatar: AvatarPack) => void) => () => void
   onChime: (callback: (kind: ChimeKind) => void) => () => void
   onVision: (callback: (state: VisionState) => void) => () => void
-  /** Pet nudge: the main process asks the pet to say something right now. */
-  onNudge: (callback: () => void) => () => void
+  /** Pet nudge (hold/nudge/release) while the user stays on screen during a break. */
+  onNudge: (callback: (event: PetNudgeEvent) => void) => () => void
   startBreak: () => void
   snooze: () => void
   skip: () => void
@@ -82,7 +83,7 @@ const api: BlinkBuddyApi = {
     return () => ipcRenderer.removeListener(IPC.visionState, handler)
   },
   onNudge: (callback) => {
-    const handler = (): void => callback()
+    const handler = (_event: Electron.IpcRendererEvent, payload: PetNudgeEvent): void => callback(payload)
     ipcRenderer.on(IPC.petNudge, handler)
     return () => ipcRenderer.removeListener(IPC.petNudge, handler)
   },

@@ -26,6 +26,7 @@ import type {
   ChimeKind,
   Corner,
   MessageGroup,
+  PetNudgeEvent,
   Phase,
   Settings,
   TimerSnapshot,
@@ -92,9 +93,16 @@ let breakHasReports = false
 /** When that first report arrived - the break-verification grace clock. */
 let breakFirstReportAt = 0
 let breakLookAwaySeen = false
-let breakExtended = false
+/** True while the break countdown is frozen (user stays at the screen). */
+let breakHolding = false
+/** Total wall time this break has spent frozen - budgeted by breakExtendSeconds. */
+let breakHeldMs = 0
+/** When the hold was last re-asserted, to accumulate breakHeldMs. */
+let breakLastHoldTick = 0
 /** When the last "you are still here" nudge went out this break (0 = none). */
 let breakNudgedAt = 0
+/** Phase seen during the previous vision pass - lets us reset on any transition. */
+let lastKnownPhase: Phase | null = null
 let lastVisionReportAt = 0
 
 /** How old a vision report may be before we treat detection as unavailable. */
@@ -438,25 +446,66 @@ function resumeIfPausedByVision(now: number): void {
   sendState()
 }
 
+function sendPetNudge(kind: PetNudgeEvent['kind']): void {
+  broadcast(petWindow, 'pet', IPC.petNudge, { kind })
+}
+
 function nudgeBreak(now: number): void {
   breakNudgedAt = now
   sendChime('lookaway')
-  broadcast(petWindow, 'pet', IPC.petNudge, { at: now })
+  sendPetNudge('nudge')
   if (process.env['BLINKBUDDY_SMOKE']) {
     console.log('[smoke:vision] nudge sent')
   }
 }
 
+/** Ungrip the break: let the countdown resume and hand the digits back. */
+function releaseBreakHold(now: number): void {
+  if (!breakHolding) return
+  breakHolding = false
+  breakLastHoldTick = 0
+  engine.resumeBreak(now)
+  sendPetNudge('release')
+  if (process.env['BLINKBUDDY_SMOKE']) {
+    console.log('[smoke:vision] hold released')
+  }
+}
+
+/** Drop every per-break tracking variable (break began, ended, or was skipped). */
+function resetBreakTracking(): void {
+  breakHasReports = false
+  breakFirstReportAt = 0
+  breakLookAwaySeen = false
+  breakHolding = false
+  breakHeldMs = 0
+  breakLastHoldTick = 0
+  breakNudgedAt = 0
+}
+
 function applyVisionToTimer(now: number): void {
   const v = store.settings.vision
+  const phase = engine.getPhase()
+  // Phase transitions invalidate per-break tracking wherever they come from
+  // (auto-start tick events, a manual pet-click start, skip, or snooze).
+  if (phase !== lastKnownPhase) {
+    lastKnownPhase = phase
+    resetBreakTracking()
+  }
   // Synthetic vision simulations run without a live vision window.
-  if (!SYNTHETIC_VISION && (!v.enabled || !v.privacyAccepted)) return
+  if (!SYNTHETIC_VISION && (!v.enabled || !v.privacyAccepted)) {
+    // Vision was switched off: never leave a break countdown frozen.
+    releaseBreakHold(now)
+    return
+  }
 
   const fresh = visionAvailable(now)
-  const phase = engine.getPhase()
 
   if (phase === 'BREAK_COUNTDOWN') {
-    if (!fresh) return
+    if (!fresh) {
+      // Detection went quiet: fail open, the countdown resumes.
+      releaseBreakHold(now)
+      return
+    }
     const awayNow = visionState.lookingAway || !visionState.facePresent
     if (!breakHasReports) {
       breakHasReports = true
@@ -467,24 +516,43 @@ function applyVisionToTimer(now: number): void {
     }
     const graceMet = now - breakFirstReportAt >= VISION_VERIFY_GRACE_MS
 
-    // Active nudge: bubble + sound while the user is still glued to the screen.
+    // Periodic "you are still here" nag: refreshed bubble + short sound.
     if (v.nudgeDuringBreak && !awayNow && graceMet && now - breakNudgedAt >= BREAK_NUDGE_INTERVAL_MS) {
       nudgeBreak(now)
     }
 
-    // Enforcement: stretch this break once if no look-away ever happened.
-    if (
-      v.verifyBreak &&
-      !breakLookAwaySeen &&
-      !breakExtended &&
-      graceMet
-    ) {
-      breakExtended = true
-      if (engine.extendBreak(now, v.breakExtendSeconds * 1000)) {
+    // Hold: freeze the countdown while the user keeps looking at the screen,
+    // budgeted by breakExtendSeconds so it can never hold them hostage.
+    const remainingMs = engine.snapshot(now).remainingMs
+    if (v.verifyBreak && !awayNow && remainingMs > 500) {
+      if (!breakHolding) {
+        breakHolding = true
+        breakLastHoldTick = now
+        sendPetNudge('hold')
+        if (process.env['BLINKBUDDY_SMOKE']) {
+          console.log('[smoke:vision] hold engaged')
+        }
+      } else {
+        breakHeldMs += now - breakLastHoldTick
+        breakLastHoldTick = now
+      }
+      engine.holdBreak(now)
+      if (breakHeldMs >= v.breakExtendSeconds * 1000) {
+        // Enough waiting: end the break normally (stats + completion events).
+        breakHolding = false
+        breakLastHoldTick = 0
+        engine.endBreak(now)
+        sendPetNudge('release')
+        if (process.env['BLINKBUDDY_SMOKE']) {
+          console.log('[smoke:vision] hold budget exhausted - break ends')
+        }
         updateTray()
         sendState()
       }
+      return
     }
+
+    releaseBreakHold(now)
     return
   }
 
@@ -775,30 +843,18 @@ function handleEvents(events: string[]): void {
   }
   if (events.includes('break-start')) {
     lastChimePhase = 'BREAK_COUNTDOWN'
-    breakHasReports = false
-    breakFirstReportAt = 0
-    breakLookAwaySeen = false
-    breakExtended = false
-    breakNudgedAt = 0
+    resetBreakTracking()
   }
   if (events.includes('break-complete')) {
     sendChime('complete')
     lastChimePhase = 'HAPPY'
-    breakHasReports = false
-    breakFirstReportAt = 0
-    breakLookAwaySeen = false
-    breakExtended = false
-    breakNudgedAt = 0
+    resetBreakTracking()
   }
   if (events.includes('work-start')) {
     lastChimePhase = 'WORKING'
     pausedByVision = false
     awaySince = null
-    breakHasReports = false
-    breakFirstReportAt = 0
-    breakLookAwaySeen = false
-    breakExtended = false
-    breakNudgedAt = 0
+    resetBreakTracking()
   }
 }
 
@@ -1103,9 +1159,10 @@ async function runPauseSim(): Promise<void> {
 }
 
 /**
- * Smoke-only check for break nudging + extension. Synthetic "still on screen"
- * reports run through a real break: expect one nudge (bubble + chime) and a
- * one-time extension once the grace period passes.
+ * Smoke-only check for the break hold semantics. Synthetic "still looking at
+ * the screen" reports run through a real break: the countdown must freeze,
+ * the nag must fire once the grace period passes, and finally looking away
+ * must release the hold so the digits start moving again.
  */
 async function runNudgeSim(): Promise<void> {
   console.log('[smoke:nudge] sim start (vision window off; reports are synthetic)')
@@ -1116,20 +1173,50 @@ async function runNudgeSim(): Promise<void> {
   await delay(300)
 
   engine.startBreak(Date.now())
-  await delay(300)
-  const deliver = (): void => applyVisionReport({ facePresent: true, lookingAway: false, hasPermission: true })
+  await delay(200)
+  const snapStart = engine.snapshot(Date.now())
+  const deliver = (lookingAway: boolean): void =>
+    applyVisionReport({ facePresent: !lookingAway, lookingAway, hasPermission: true })
 
-  const deadline = Date.now() + 12_000
-  while (Date.now() < deadline && !(breakNudgedAt > 0 && breakExtended)) {
-    deliver()
-    await delay(400)
+  // Stay on screen: the hold should engage promptly.
+  let engagedOk = false
+  const engageStart = Date.now()
+  while (Date.now() - engageStart < 3000) {
+    deliver(false)
+    if (breakHolding) {
+      engagedOk = true
+      break
+    }
+    await delay(250)
   }
-
-  const snap = engine.snapshot(Date.now())
+  const frozenMs = engine.snapshot(Date.now()).remainingMs
+  const frozenOk = engine.getPhase() === 'BREAK_COUNTDOWN' && frozenMs >= snapStart.remainingMs - 1500
   console.log(
-    `[smoke:nudge] nudged=${breakNudgedAt > 0} extended=${breakExtended} phase=${snap.phase} remainingMs=${snap.remainingMs}`
+    `[smoke:nudge] hold engaged=${engagedOk} remaining=${frozenMs} (start ${snapStart.remainingMs}) expecting freeze`
   )
-  const pass = breakNudgedAt > 0 && breakExtended && snap.phase === 'BREAK_COUNTDOWN' && snap.remainingMs > 15_000
+
+  // Wait out the 5 s grace so the periodic nag fires while held.
+  const nagDeadline = Date.now() + 12_000
+  while (Date.now() < nagDeadline && breakNudgedAt === 0) {
+    deliver(false)
+    await delay(250)
+  }
+  const nudgedOk = breakNudgedAt > 0 && breakHolding
+  console.log(`[smoke:nudge] nag while held: nudged=${nudgedOk}`)
+
+  // Look away: release, then the countdown must start ticking down again.
+  const releaseStart = Date.now()
+  while (Date.now() - releaseStart < 3000 && breakHolding) {
+    deliver(true)
+    await delay(200)
+  }
+  const releasedOk = !breakHolding
+  await delay(1800)
+  const resumedMs = engine.snapshot(Date.now()).remainingMs
+  const resumedOk = releasedOk && resumedMs < frozenMs - 1000
+  console.log(`[smoke:nudge] released=${releasedOk} remaining after release=${resumedMs} (frozen was ${frozenMs})`)
+
+  const pass = engagedOk && frozenOk && nudgedOk && resumedOk
   console.log(`[smoke:nudge] ${pass ? 'PASS' : 'FAIL'}`)
 }
 

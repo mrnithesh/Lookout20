@@ -122,7 +122,7 @@ async function start(): Promise<void> {
       hasPermission: false,
       facePresent: false,
       lookingAway: false,
-      error: denied ? 'Camera access was denied.' : 'Camera could not be started.'
+      error: denied ? 'Camera access was denied.' : `Camera could not be started: ${message || name}`
     })
     stopRunning()
     phase = 'idle'

@@ -33,6 +33,8 @@ export class TimerEngine {
   private phase: Phase = 'WORKING'
   private workEndsAt = 0
   private breakEndsAt = 0
+  /** Non-null while a break countdown is held (stay-on-screen freeze). */
+  private breakHeld: number | null = null
   private happyEndsAt = 0
   private snoozeEndsAt = 0
   private pausedFrom: Phase | null = null
@@ -76,6 +78,8 @@ export class TimerEngine {
           events.push('break-start')
         }
       } else if (this.phase === 'BREAK_COUNTDOWN' && now >= this.breakEndsAt) {
+        // A held countdown never completes; the hold owns this phase.
+        if (this.breakHeld !== null) break
         this.completeBreak(now)
         this.phase = 'HAPPY'
         // Base the celebration on when the break actually ended so a machine
@@ -112,6 +116,7 @@ export class TimerEngine {
       return false
     }
     this.pausedFrom = null
+    this.breakHeld = null
     this.phase = 'SNOOZED'
     this.snoozeEndsAt = now + ms
     return true
@@ -121,6 +126,7 @@ export class TimerEngine {
   skip(now: number): boolean {
     if (this.phase === 'WORKING') return false
     this.pausedFrom = null
+    this.breakHeld = null
     this.startWork(now)
     return true
   }
@@ -129,6 +135,7 @@ export class TimerEngine {
     if (this.phase === 'PAUSED') return false
     this.pausedRemaining = this.remaining(now)
     this.pausedFrom = this.phase
+    this.breakHeld = null
     this.phase = 'PAUSED'
     return true
   }
@@ -148,14 +155,41 @@ export class TimerEngine {
   }
 
   /**
-   * Extend the current break by `ms` milliseconds (break verification).
-   * Only applies during BREAK_COUNTDOWN. Returns false if there is nothing
-   * to extend (wrong phase, or the deadline already passed).
+   * Freeze the current break countdown where it stands: the remaining time is
+   * pinned and ticking stops counting (including completion) until
+   * `resumeBreak` releases it or `endBreak` finishes the break. Returns the
+   * held remaining time, or null when there is no countdown.
    */
-  extendBreak(now: number, ms: number): boolean {
+  holdBreak(now: number): number | null {
+    if (this.phase !== 'BREAK_COUNTDOWN') return null
+    if (this.breakHeld === null) {
+      this.breakHeld = Math.max(0, this.breakEndsAt - now)
+    }
+    return this.breakHeld
+  }
+
+  /**
+   * Release a stay-on-screen hold: the countdown resumes counting down from
+   * the frozen value. Returns the held remaining time, or null when nothing
+   * was held.
+   */
+  resumeBreak(now: number): number | null {
+    if (this.phase !== 'BREAK_COUNTDOWN' || this.breakHeld === null) return null
+    const held = this.breakHeld
+    this.breakHeld = null
+    this.breakEndsAt = now + held
+    return held
+  }
+
+  /**
+   * Force the current break to finish on the next tick (the stay-on-screen
+   * hold budget ran out). Ticking afterwards completes the break normally,
+   * including its events and stats.
+   */
+  endBreak(now: number): boolean {
     if (this.phase !== 'BREAK_COUNTDOWN') return false
-    if (now >= this.breakEndsAt) return false
-    this.breakEndsAt = Math.min(this.breakEndsAt + ms, now + this.config.breakMs * 3)
+    this.breakHeld = null
+    this.breakEndsAt = Math.min(this.breakEndsAt, now)
     return true
   }
 
@@ -166,6 +200,7 @@ export class TimerEngine {
       this.workEndsAt = now + next.workMs
     }
     if (prev.breakMs !== next.breakMs && this.phase === 'BREAK_COUNTDOWN') {
+      this.breakHeld = null
       this.breakEndsAt = now + next.breakMs
     }
   }
@@ -194,7 +229,7 @@ export class TimerEngine {
       case 'WORKING':
         return Math.max(0, this.workEndsAt - now)
       case 'BREAK_COUNTDOWN':
-        return Math.max(0, this.breakEndsAt - now)
+        return Math.max(0, this.breakHeld ?? this.breakEndsAt - now)
       case 'HAPPY':
         return Math.max(0, this.happyEndsAt - now)
       case 'SNOOZED':
@@ -209,6 +244,7 @@ export class TimerEngine {
 
   private beginBreak(now: number): void {
     this.phase = 'BREAK_COUNTDOWN'
+    this.breakHeld = null
     this.breakEndsAt = now + this.config.breakMs
   }
 

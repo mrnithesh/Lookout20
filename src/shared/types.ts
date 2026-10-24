@@ -45,9 +45,9 @@ export interface VisionSettings {
   requireFaceForWork: boolean
   /** Consider user away after this many seconds without a face. */
   awayThresholdSeconds: number
-  /** Verify user looked away during breaks and extend if not. */
+  /** During breaks, freeze the countdown while the user stays at the screen. */
   verifyBreak: boolean
-  /** How many seconds to extend the break if verification fails. */
+  /** Max seconds the break countdown may stay frozen before it just ends. */
   breakExtendSeconds: number
   /** Talk to the user (bubble + sound) while they stay on screen during a break. */
   nudgeDuringBreak: boolean
@@ -117,6 +117,13 @@ export interface Bootstrap {
 }
 
 export type ChimeKind = 'alert' | 'complete' | 'lookaway'
+
+/** Main → pet while a break is running and the user is still on screen.
+ * 'hold' freezes the countdown (sticky bubble), 'nudge' is the periodic nag
+ * (message + sound), 'release' hands the countdown bubble back. */
+export interface PetNudgeEvent {
+  kind: 'hold' | 'nudge' | 'release'
+}
 
 export type TimerEvent =
   | 'alert'

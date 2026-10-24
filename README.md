@@ -17,7 +17,7 @@ Built with Electron + TypeScript + React. Windows, macOS, and Linux. No account,
 - **Four built-in pets** (Mochi the cat, Biscuit the dog, Bloop the blob, Bolt the robot) drawn as SVG with state-specific faces and CSS motion presets.
 - **Custom avatars**: PNG, JPG, WebP, GIF, APNG, SVG; single-image import (auto-applied to all states), avatar-pack folders with `avatar.json`, per-state images, drag-and-drop import, and safe file validation.
 - **Daily stats**: breaks today, day streak, all-time breaks, persisted locally.
-- **V2 camera presence (see the [camera section](#v2-camera-presence--break-verification) below)**: on-device face detection in a hidden window, look-away auto-pause with auto-resume during work, and breaks that nudge you (pet line + sound) and extend once if you never actually look away.
+- **V2 camera presence (see the [camera section](#v2-camera-presence--break-verification) below)**: on-device face detection in a hidden window, look-away auto-pause with auto-resume during work, and breaks that wait for you — while detection says you're still at the screen, the countdown freezes, the pet nudges you to look away, and it only resumes once you actually do.
 - **Tests**: 27 unit tests covering timer/state-machine accuracy, pause/resume, snooze, sleep/wake recovery, streaks, break extension, settings sanitisation, and avatar import / path-traversal protection.
 
 Not in this build (V3 from the PRD): blink tracking, smart fullscreen pause, roaming mode, unlockable skins.
@@ -54,7 +54,7 @@ cmd /c "set BLINKBUDDY_SMOKE=break&& npx electron-vite preview > smoke.txt 2>&1"
 
 It uses a disposable temp profile, opens all three windows (pet, settings, vision), loads the bundled models, starts the camera, inspects the rendered DOM, runs a full 20 second break with real vision reports, logs the state transitions, saves screenshots to the OS temp folder, and self-quits. Omit `break` to skip the long countdown.
 
-Two camera-free simulation variants are also available for CI: `BLINKBUDDY_SMOKE=pause` drives synthetic reports through an away→pause→return→resume cycle, and `BLINKBUDDY_SMOKE=nudge` verifies the stay-on-screen nudge plus the one-time break extension.
+Two camera-free simulation variants are also available for CI: `BLINKBUDDY_SMOKE=pause` drives synthetic reports through an away→pause→return→resume cycle, and `BLINKBUDDY_SMOKE=nudge` verifies the stay-on-screen break hold (freeze → nudge → look away → resume).
 
 ---
 
@@ -178,7 +178,7 @@ BlinkBuddy can watch for you at the screen to make the 20-20-20 loop smarter. It
 **Timer behaviour (fail-open, SafeEyes-style)**
 
 - *Working phase*: if presence is required and you’re not at the screen for `awayThresholdSeconds` (default 20 s), the timer auto-pauses and resumes automatically the moment detection sees you back at the screen (or fails open if detection goes stale).
-- *Break phase*: nudges come first — while detection says you’re still glued to the screen, the pet speaks up with a redirect line and a short two-tap sound (repeating every 10 s; toggle in Settings). Break verification then stretches the break **once** by `breakExtendSeconds` (capped at 3× the configured break length) if you never looked away within the first 5 s.
+- *Break phase*: the break waits with you — while detection says you're still at the screen, the countdown **freezes** (`TimerEngine.holdBreak`), the pet shows a sticky "look far away" bubble with frozen digits and, after a 5 s grace, nudges every 10 s with a short two-tap sound. The moment you look away (or detection goes stale — unknown never holds anyone), the countdown resumes from the frozen value. A stay-at-screen hold is budgeted by **Max hold while you stay on screen** (`breakExtendSeconds`, default 40 s): after that the break just ends, so it can never hold you hostage.
 - *Unknown is treated as present*: if the camera is denied, blocked by the OS, offline, busy, or reports stop arriving for 15 s, detection is considered unavailable and the timer **never freezes** — work keeps running and breaks stay normal.
 
 **Platform notes**
