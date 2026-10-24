@@ -1,0 +1,25 @@
+{
+  "name": "Sunny",
+  "states": {
+    "idle": "idle.svg",
+    "alert": "alert.svg",
+    "counting": "counting.svg",
+    "happy": "happy.svg",
+    "sleeping": "sleeping.svg"
+  },
+  "fallback": "idle.svg",
+  "motion": {
+    "idle": "breathe",
+    "alert": "bounce",
+    "counting": "wiggle",
+    "happy": "dance",
+    "sleeping": "tilt"
+  },
+  "messages": {
+    "alert": ["Sunny says: look at something far away!", "Eyes up! 20 feet, 20 seconds."],
+    "counting": ["{seconds} seconds left. Soak up the distance.", "Nice and easy… {seconds} to go."],
+    "happy": ["Sunny is glowing. Your eyes say thanks!", "That's {streak} in a row. Keep shining."],
+    "snooze": ["Sunny will nudge you in 5 minutes."],
+    "idle": ["Sunny is keeping an eye on your eyes.", "Blink, breathe, sip some water."]
+  }
+}

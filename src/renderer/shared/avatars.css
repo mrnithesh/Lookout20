@@ -1,0 +1,84 @@
+/* Shared avatar artwork + motion styles */
+
+.builtin-avatar {
+  width: 100%;
+  height: 100%;
+  display: block;
+  overflow: visible;
+}
+
+.blink-eye {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: bb-blink 5.2s infinite;
+}
+
+@keyframes bb-blink {
+  0%, 93%, 100% { transform: scaleY(1); }
+  95%, 97% { transform: scaleY(0.08); }
+}
+
+.zzz text {
+  animation: bb-float 3.2s ease-in-out infinite;
+}
+.zzz text:nth-child(2) { animation-delay: 0.5s; }
+.zzz text:nth-child(3) { animation-delay: 1s; }
+
+@keyframes bb-float {
+  0%, 100% { opacity: 0.25; transform: translateY(2px); }
+  50% { opacity: 1; transform: translateY(-4px); }
+}
+
+/* Motion presets applied to the avatar wrapper */
+.motion-breathe { animation: bb-breathe 4s ease-in-out infinite; }
+.motion-bounce { animation: bb-bounce 1.15s ease-in-out infinite; }
+.motion-wiggle { animation: bb-wiggle 1.5s ease-in-out infinite; }
+.motion-dance { animation: bb-dance 1.05s ease-in-out infinite; }
+.motion-shake { animation: bb-shake 0.7s ease-in-out infinite; }
+.motion-tilt { animation: bb-tilt 5s ease-in-out infinite; }
+
+.avatar-wrap[data-state='alert'] .motion-tilt,
+.avatar-wrap[data-state='alert'] .motion-breathe { animation-duration: 1.2s; }
+
+@keyframes bb-breathe {
+  0%, 100% { transform: scale(1) translateY(0); }
+  50% { transform: scale(1.025) translateY(-2px); }
+}
+
+@keyframes bb-bounce {
+  0%, 100% { transform: translateY(0) scale(1); }
+  30% { transform: translateY(-10px) scale(1.02, 0.99); }
+  55% { transform: translateY(0) scale(0.99, 1.02); }
+  70% { transform: translateY(-3px); }
+}
+
+@keyframes bb-wiggle {
+  0%, 100% { transform: rotate(-4deg); }
+  50% { transform: rotate(4deg); }
+}
+
+@keyframes bb-dance {
+  0%, 100% { transform: rotate(-7deg) translateY(0); }
+  25% { transform: rotate(0deg) translateY(-7px); }
+  50% { transform: rotate(7deg) translateY(0); }
+  75% { transform: rotate(0deg) translateY(-5px); }
+}
+
+@keyframes bb-shake {
+  0%, 100% { transform: translateX(0) rotate(0); }
+  20% { transform: translateX(-4px) rotate(-2deg); }
+  40% { transform: translateX(4px) rotate(2deg); }
+  60% { transform: translateX(-3px) rotate(-1deg); }
+  80% { transform: translateX(3px) rotate(1deg); }
+}
+
+@keyframes bb-tilt {
+  0%, 100% { transform: rotate(-3deg); }
+  50% { transform: rotate(3deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .motion-breathe, .motion-bounce, .motion-wiggle, .motion-dance, .motion-shake, .motion-tilt, .blink-eye {
+    animation: none;
+  }
+}
