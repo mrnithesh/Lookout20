@@ -12,15 +12,27 @@ const video = document.getElementById('video') as HTMLVideoElement
 
 /** Bundled weights served by the main process - works fully offline. */
 const LOCAL_MODELS = 'blinkbuddy-model://models/'
-const DETECT_INTERVAL_MS = 1500
 const START_RETRY_MS = 4000
 const MAX_START_RETRIES = 3
+const PROFILE = Boolean((globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env?.BLINKBUDDY_VISION_PROFILE)
+
+const BASE_INTERVAL_MS = 1500
+const FAST_INTERVAL_MS = 1000
+const SLOW_INTERVAL_MS = 4000
 
 let phase: 'idle' | 'starting' | 'running' = 'idle'
 let detectTimer: number | null = null
 let stream: MediaStream | null = null
 let retries = 0
 let retryTimer: number | null = null
+let inFlight = false
+let frameCallbackId: number | null = null
+let lastFrameTime = 0
+let intervalMs = BASE_INTERVAL_MS
+let consecutiveSame = 0
+let lastResultKey = ''
+let batterySave = true
+let profileCount = 0
 
 function report(patch: Record<string, unknown>): void {
   vision?.update(patch)
@@ -30,7 +42,8 @@ async function loadModels(): Promise<boolean> {
   try {
     await faceapi.nets.tinyFaceDetector.loadFromUri(LOCAL_MODELS)
     await faceapi.nets.faceLandmark68Net.loadFromUri(LOCAL_MODELS)
-    console.log('[vision] face models loaded from', LOCAL_MODELS)
+    if (PROFILE) console.log('[vision][profile] face models loaded from', LOCAL_MODELS)
+    else console.log('[vision] face models loaded from', LOCAL_MODELS)
     return true
   } catch (error) {
     console.error('[vision] bundled models failed to load', error)
@@ -51,39 +64,114 @@ function isLookingAway(
   const leftEye = landmarks.getLeftEye()
   const rightEye = landmarks.getRightEye()
   if (nose.length < 4 || leftEye.length < 4 || rightEye.length < 4) return false
-  // Head-turn heuristic: the nose sits midway between the eyes when facing
-  // the camera; turning away grows this offset relative to the eye span.
   const eyeCenterX = (leftEye[0].x + rightEye[3].x) / 2
   const eyeSpan = Math.abs(rightEye[3].x - leftEye[0].x) || 1
   const ratio = (nose[3].x - eyeCenterX) / eyeSpan
   return Math.abs(ratio) > 0.28
 }
 
+function scheduleNext(): void {
+  if (phase !== 'running') return
+  if (detectTimer !== null) {
+    window.clearTimeout(detectTimer)
+    detectTimer = null
+  }
+  detectTimer = window.setTimeout(() => {
+    detectTimer = null
+    void detect()
+  }, intervalMs)
+}
+
+function setIntervalAdaptive(nextInterval: number): void {
+  const effective = batterySave ? nextInterval * 1.5 : nextInterval
+  intervalMs = Math.max(500, effective)
+  if (PROFILE && profileCount % 20 === 0) {
+    console.log(`[vision][profile] cadence interval=${intervalMs}ms batterySave=${batterySave}`)
+  }
+}
+
 async function detect(): Promise<void> {
-  if (phase !== 'running' || !video.videoWidth) return
+  if (phase !== 'running' || !video.videoWidth) {
+    scheduleNext()
+    return
+  }
+  if (inFlight) {
+    scheduleNext()
+    return
+  }
+  inFlight = true
+  const startAt = performance.now()
   try {
-    const options = new faceapi.TinyFaceDetectorOptions({ inputSize: 224, scoreThreshold: 0.45 })
+    const options = new faceapi.TinyFaceDetectorOptions({ inputSize: 160, scoreThreshold: 0.45 })
     const result = await faceapi.detectSingleFace(video, options).withFaceLandmarks()
+    const endAt = performance.now()
+    if (PROFILE) {
+      profileCount += 1
+      if (profileCount % 10 === 0) {
+        console.log(`[vision][profile] inference=${Math.round(endAt - startAt)}ms`)
+      }
+    }
     if (result) {
-      report({ facePresent: true, lookingAway: isLookingAway(result), error: null })
+      const away = isLookingAway(result)
+      report({ facePresent: true, lookingAway: away, error: null })
+      const key = `f:${away ? 1 : 0}`
+      if (key === lastResultKey) consecutiveSame += 1
+      else {
+        consecutiveSame = 1
+        lastResultKey = key
+      }
+      if (consecutiveSame >= 4) setIntervalAdaptive(SLOW_INTERVAL_MS)
+      else setIntervalAdaptive(FAST_INTERVAL_MS)
     } else {
       report({ facePresent: false, lookingAway: false, error: null })
+      const key = 'n'
+      if (key === lastResultKey) consecutiveSame += 1
+      else {
+        consecutiveSame = 1
+        lastResultKey = key
+      }
+      setIntervalAdaptive(FAST_INTERVAL_MS)
     }
   } catch (error) {
     console.error('[vision] detection error', error)
+    consecutiveSame = 0
+    setIntervalAdaptive(FAST_INTERVAL_MS)
+  } finally {
+    inFlight = false
+    scheduleNext()
+  }
+}
+
+function onFrame(): void {
+  const now = performance.now()
+  if (now - lastFrameTime >= intervalMs && phase === 'running' && !inFlight) {
+    lastFrameTime = now
+    void detect()
+  }
+  if (phase === 'running' && 'requestVideoFrameCallback' in video) {
+    frameCallbackId = (video as HTMLVideoElement & { requestVideoFrameCallback: (cb: () => void) => number }).requestVideoFrameCallback(() => onFrame())
   }
 }
 
 function stopRunning(): void {
+  phase = 'idle'
   if (detectTimer !== null) {
-    window.clearInterval(detectTimer)
+    window.clearTimeout(detectTimer)
     detectTimer = null
+  }
+  if (frameCallbackId !== null && 'cancelVideoFrameCallback' in video) {
+    try {
+      (video as HTMLVideoElement & { cancelVideoFrameCallback: (id: number) => void }).cancelVideoFrameCallback(frameCallbackId)
+    } catch {}
+    frameCallbackId = null
   }
   if (stream) {
     for (const track of stream.getVideoTracks()) track.stop()
     stream = null
   }
   video.srcObject = null
+  consecutiveSame = 0
+  lastResultKey = ''
 }
 
 async function start(): Promise<void> {
@@ -101,7 +189,7 @@ async function start(): Promise<void> {
     }
 
     stream = await navigator.mediaDevices.getUserMedia({
-      video: { width: { ideal: 320 }, height: { ideal: 240 }, frameRate: { ideal: 15 } },
+      video: { width: { ideal: 320 }, height: { ideal: 240 }, frameRate: { ideal: 5, max: 8 } },
       audio: false
     })
     video.srcObject = stream
@@ -109,10 +197,18 @@ async function start(): Promise<void> {
 
     phase = 'running'
     retries = 0
+    intervalMs = FAST_INTERVAL_MS
+    consecutiveSame = 0
+    lastResultKey = ''
     console.log('[vision] camera stream started')
     report({ hasPermission: true, error: null })
+    lastFrameTime = performance.now()
     void detect()
-    detectTimer = window.setInterval(() => void detect(), DETECT_INTERVAL_MS)
+    if ('requestVideoFrameCallback' in video) {
+      frameCallbackId = (video as HTMLVideoElement & { requestVideoFrameCallback: (cb: () => void) => number }).requestVideoFrameCallback(() => onFrame())
+    } else {
+      scheduleNext()
+    }
   } catch (error) {
     const name = error instanceof DOMException ? error.name : error instanceof Error ? error.name : 'unknown'
     const message = error instanceof Error ? error.message : String(error)
@@ -126,8 +222,6 @@ async function start(): Promise<void> {
     })
     stopRunning()
     phase = 'idle'
-    // A permission denial is permanent until the user changes it; retrying
-    // forever would just spam. Anything else may be transient.
     if (!denied) scheduleRetry()
   }
 }
@@ -143,4 +237,25 @@ function scheduleRetry(): void {
 
 vision?.ready()
 vision?.onForceStart(() => void start())
+try {
+  const api = (globalThis as any).api
+  if (api && api.onSettings) {
+    api.onSettings((settings: any) => {
+      if (settings?.vision?.batterySave !== undefined) batterySave = Boolean(settings.vision.batterySave)
+    })
+  }
+} catch {}
+try {
+  const vapi = (window as any).vision
+  if (vapi && typeof vapi.onIdle === 'function') {
+    vapi.onIdle(() => {
+      stopRunning()
+    })
+  }
+  if (vapi && typeof vapi.onStart === 'function') {
+    vapi.onStart(() => {
+      if (phase === 'idle') void start()
+    })
+  }
+} catch {}
 void start()

@@ -9,5 +9,15 @@ contextBridge.exposeInMainWorld('vision', {
     const handler = (_event: IpcRendererEvent) => callback()
     ipcRenderer.on(IPC.visionForceStart, handler)
     return () => ipcRenderer.removeListener(IPC.visionForceStart, handler)
+  },
+  onIdle: (callback: () => void) => {
+    const handler = (_event: IpcRendererEvent) => callback()
+    ipcRenderer.on(IPC.visionIdle, handler)
+    return () => ipcRenderer.removeListener(IPC.visionIdle, handler)
+  },
+  onStart: (callback: () => void) => {
+    const handler = (_event: IpcRendererEvent) => callback()
+    ipcRenderer.on(IPC.visionStart, handler)
+    return () => ipcRenderer.removeListener(IPC.visionStart, handler)
   }
 })

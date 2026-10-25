@@ -17,7 +17,8 @@ export const DEFAULT_VISION: VisionSettings = {
   awayThresholdSeconds: 20,
   verifyBreak: true,
   breakExtendSeconds: 40,
-  nudgeDuringBreak: true
+  nudgeDuringBreak: true,
+  batterySave: true
 }
 
 export const DEFAULT_SETTINGS: Settings = {

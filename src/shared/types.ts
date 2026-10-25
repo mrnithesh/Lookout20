@@ -51,6 +51,8 @@ export interface VisionSettings {
   breakExtendSeconds: number
   /** Talk to the user (bubble + sound) while they stay on screen during a break. */
   nudgeDuringBreak: boolean
+  /** Save battery on battery power (lower fps, longer intervals). */
+  batterySave: boolean
 }
 
 export interface Settings {

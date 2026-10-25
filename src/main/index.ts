@@ -7,6 +7,7 @@ import {
   dialog,
   ipcMain,
   nativeImage,
+  powerMonitor,
   protocol,
   screen,
   session,
@@ -76,6 +77,7 @@ let smokeTimer: NodeJS.Timeout | null = null
 let visionWindow: BrowserWindow | null = null
 let lastVisionStateSent = ''
 let lastSmokeVisionLogAt = 0
+let lastVisionStateObj: string | null = null
 let visionState: VisionState = {
   available: true,
   enabled: false,
@@ -304,13 +306,20 @@ function createSettingsWindow(): void {
 /* Messaging                                                           */
 /* ------------------------------------------------------------------ */
 
+let lastSnapshotSent = ''
+let lastTooltip = ''
+
 function snapshot(): TimerSnapshot {
   return engine.snapshot(Date.now())
 }
 
 function sendState(): void {
-  broadcast(petWindow, 'pet', IPC.stateChanged, snapshot())
-  broadcast(settingsWindow, 'settings', IPC.stateChanged, snapshot())
+  const s = snapshot()
+  const key = JSON.stringify(s)
+  if (key === lastSnapshotSent) return
+  lastSnapshotSent = key
+  broadcast(petWindow, 'pet', IPC.stateChanged, s)
+  broadcast(settingsWindow, 'settings', IPC.stateChanged, s)
 }
 
 function broadcastSettings(): void {
@@ -425,10 +434,29 @@ function ensureVisionRunning(): void {
   if (active) {
     createVisionWindow()
   } else if (visionWindow && !visionWindow.isDestroyed()) {
+    try {
+      visionWindow.webContents.send(IPC.visionIdle)
+    } catch {}
     visionWindow.close()
     visionWindow = null
   }
   sendVisionState()
+}
+
+function visionIdle(): void {
+  if (visionWindow && !visionWindow.isDestroyed()) {
+    try {
+      visionWindow.webContents.send(IPC.visionIdle)
+    } catch {}
+    visionWindow.close()
+    visionWindow = null
+  }
+}
+
+function visionStart(): void {
+  if (store.settings.vision.enabled && store.settings.vision.privacyAccepted) {
+    createVisionWindow()
+  }
 }
 
 function visionAvailable(now: number): boolean {
@@ -746,7 +774,11 @@ function createTray(): void {
 function updateTray(): void {
   if (!tray) return
   const state = snapshot()
-  tray.setToolTip(`BlinkBuddy — ${phaseLabel(state)}`)
+  const tip = `BlinkBuddy — ${phaseLabel(state)}`
+  if (tip !== lastTooltip) {
+    lastTooltip = tip
+    tray.setToolTip(tip)
+  }
 
   if (lastTrayPhase === state.phase) return
   lastTrayPhase = state.phase
@@ -873,7 +905,12 @@ function startTicker(): void {
       store.touch()
       updateTray()
     }
-    if (tray) tray.setToolTip(`BlinkBuddy — ${phaseLabel(snapshot())}`)
+    const s2 = snapshot()
+    const t2 = `BlinkBuddy — ${phaseLabel(s2)}`
+    if (tray && t2 !== lastTooltip) {
+      lastTooltip = t2
+      tray.setToolTip(t2)
+    }
     sendState()
     sendVisionState()
   }, 200)
@@ -971,6 +1008,14 @@ function registerIpc(): void {
 
   ipcMain.on(IPC.visionReady, () => {
     ensureVisionRunning()
+  })
+
+  ipcMain.on(IPC.visionIdle, () => {
+    visionIdle()
+  })
+
+  ipcMain.on(IPC.visionStart, () => {
+    visionStart()
   })
 
   ipcMain.on(IPC.visionUpdate, (_event, data: Partial<VisionState>) => {
@@ -1373,6 +1418,13 @@ async function init(): Promise<void> {
   registerIpc()
   ensureVisionRunning()
   startTicker()
+  try {
+    powerMonitor.on('on-battery' as any, () => {
+      if (store.settings.vision.enabled && store.settings.vision.batterySave) {
+        // Battery-aware: prefer idle when not needed; vision window will self-adapt
+      }
+    })
+  } catch {}
 
   screen.on('display-removed', () => positionPet(false))
   screen.on('display-metrics-changed', () => {

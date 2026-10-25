@@ -58,7 +58,9 @@ function sanitizeSettings(raw: unknown): Settings {
       5,
       120,
       DEFAULT_SETTINGS.vision.breakExtendSeconds
-    )
+    ),
+    batterySave:
+      typeof visionRaw.batterySave === 'boolean' ? visionRaw.batterySave : DEFAULT_SETTINGS.vision.batterySave
   }
 
   return {
