@@ -71,8 +71,12 @@ function isLookingAway(
   if (nose.length < 4 || leftEye.length < 4 || rightEye.length < 4) return false
   const eyeCenterX = (leftEye[0].x + rightEye[3].x) / 2
   const eyeSpan = Math.abs(rightEye[3].x - leftEye[0].x) || 1
-  const ratio = (nose[3].x - eyeCenterX) / eyeSpan
-  return Math.abs(ratio) > 0.28
+  const yawRatio = (nose[3].x - eyeCenterX) / eyeSpan
+  // Also check pitch - looking down at phone/laptop can look different
+  const eyeCenterY = (leftEye[0].y + rightEye[3].y) / 2
+  const noseY = nose[3].y
+  const pitchRatio = (noseY - eyeCenterY) / (eyeSpan || 1)
+  return Math.abs(yawRatio) > 0.32 || pitchRatio > 0.25
 }
 
 function scheduleNext(): void {

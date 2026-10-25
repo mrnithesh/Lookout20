@@ -113,6 +113,9 @@ const VISION_STALE_MS = 15000
 const VISION_VERIFY_GRACE_MS = 5000
 /** Repeat the on-screen nudge at most every 10 seconds during a break. */
 const BREAK_NUDGE_INTERVAL_MS = 10000
+/** Hold the ALERT phase while user stays on screen before starting break. */
+let alertHold = false
+let alertNudgedAt = 0
 
 function isDev(): boolean {
   return !app.isPackaged
@@ -508,6 +511,8 @@ function resetBreakTracking(): void {
   breakHeldMs = 0
   breakLastHoldTick = 0
   breakNudgedAt = 0
+  alertHold = false
+  alertNudgedAt = 0
 }
 
 function applyVisionToTimer(now: number): void {
@@ -528,7 +533,44 @@ function applyVisionToTimer(now: number): void {
 
   const fresh = visionAvailable(now)
 
+  if (phase === 'ALERT') {
+    if (!fresh || !v.enabled || !v.privacyAccepted) {
+      alertHold = false
+      alertNudgedAt = 0
+      if (v.enabled && v.privacyAccepted && store.settings.autoStartBreak) {
+        // If we somehow got here without auto-start, start break
+      }
+      return
+    }
+    const awayNow = visionState.lookingAway || !visionState.facePresent
+    if (!awayNow) {
+      if (!alertHold) {
+        alertHold = true
+        sendPetNudge('hold')
+      }
+      if (v.nudgeDuringBreak && now - alertNudgedAt >= BREAK_NUDGE_INTERVAL_MS) {
+        alertNudgedAt = now
+        sendChime('lookaway')
+        sendPetNudge('nudge')
+      }
+      return // Don't start break until user looks away
+    } else {
+      // User looked away, start the break now
+      if (alertHold || true) {
+        alertHold = false
+        alertNudgedAt = 0
+        engine.startBreak(now)
+        store.touch()
+        updateTray()
+        sendState()
+      }
+      return
+    }
+  }
+
   if (phase === 'BREAK_COUNTDOWN') {
+    alertHold = false
+    alertNudgedAt = 0
     if (!fresh) {
       // Detection went quiet: fail open, the countdown resumes.
       releaseBreakHold(now)
