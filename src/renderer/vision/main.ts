@@ -20,9 +20,9 @@ const MAX_START_RETRIES = 3
 const PROFILE = Boolean((globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env?.BLINKBUDDY_VISION_PROFILE)
 
 const BASE_INTERVAL_MS = 1500
-const FAST_INTERVAL_MS = 800
-const SLOW_INTERVAL_MS = 1500
-const BREAK_INTERVAL_MS = 700
+const FAST_INTERVAL_MS = 600
+const SLOW_INTERVAL_MS = 1200
+const BREAK_INTERVAL_MS = 500
 
 let phase: 'idle' | 'starting' | 'running' = 'idle'
 let detectTimer: number | null = null
@@ -127,8 +127,9 @@ async function detect(): Promise<void> {
         consecutiveSame = 1
         lastResultKey = key
       }
-      if (currentAppPhase === 'BREAK_COUNTDOWN' || currentAppPhase === 'ALERT') setIntervalAdaptive(BREAK_INTERVAL_MS)
-      else if (consecutiveSame >= 3) setIntervalAdaptive(SLOW_INTERVAL_MS)
+      if (currentAppPhase === 'BREAK_COUNTDOWN' || currentAppPhase === 'ALERT') {
+        setIntervalAdaptive(BREAK_INTERVAL_MS)
+      } else if (consecutiveSame >= 3) setIntervalAdaptive(SLOW_INTERVAL_MS)
       else setIntervalAdaptive(FAST_INTERVAL_MS)
     } else {
       report({ facePresent: false, lookingAway: false, error: null })
