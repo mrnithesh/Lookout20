@@ -30,5 +30,6 @@ export const IPC = {
   visionReady: 'vision:ready',
   visionIdle: 'vision:idle',
   visionStart: 'vision:start',
+  visionPhase: 'vision:phase',
   petNudge: 'pet:nudge'
 } as const

@@ -4,6 +4,9 @@ interface VisionApi {
   update: (state: Record<string, unknown>) => void
   ready: () => void
   onForceStart: (callback: () => void) => () => void
+  onIdle?: (callback: () => void) => () => void
+  onStart?: (callback: () => void) => () => void
+  onPhase?: (callback: (phase: string) => void) => () => void
 }
 
 const vision = (window as unknown as { vision?: VisionApi }).vision
@@ -17,8 +20,9 @@ const MAX_START_RETRIES = 3
 const PROFILE = Boolean((globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env?.BLINKBUDDY_VISION_PROFILE)
 
 const BASE_INTERVAL_MS = 1500
-const FAST_INTERVAL_MS = 1000
-const SLOW_INTERVAL_MS = 4000
+const FAST_INTERVAL_MS = 750
+const SLOW_INTERVAL_MS = 2000
+const BREAK_INTERVAL_MS = 800
 
 let phase: 'idle' | 'starting' | 'running' = 'idle'
 let detectTimer: number | null = null
@@ -33,6 +37,7 @@ let consecutiveSame = 0
 let lastResultKey = ''
 let batterySave = true
 let profileCount = 0
+let currentAppPhase = ''
 
 function report(patch: Record<string, unknown>): void {
   vision?.update(patch)
@@ -83,10 +88,12 @@ function scheduleNext(): void {
 }
 
 function setIntervalAdaptive(nextInterval: number): void {
-  const effective = batterySave ? nextInterval * 1.5 : nextInterval
-  intervalMs = Math.max(500, effective)
-  if (PROFILE && profileCount % 20 === 0) {
-    console.log(`[vision][profile] cadence interval=${intervalMs}ms batterySave=${batterySave}`)
+  let effective = nextInterval
+  if (currentAppPhase === 'BREAK_COUNTDOWN' || currentAppPhase === 'ALERT') effective = BREAK_INTERVAL_MS
+  if (batterySave && currentAppPhase !== 'BREAK_COUNTDOWN' && currentAppPhase !== 'ALERT') effective = nextInterval * 1.3
+  intervalMs = Math.max(600, effective)
+  if (PROFILE && profileCount % 15 === 0) {
+    console.log(`[vision][profile] cadence interval=${intervalMs}ms batterySave=${batterySave} appPhase=${currentAppPhase}`)
   }
 }
 
@@ -102,7 +109,7 @@ async function detect(): Promise<void> {
   inFlight = true
   const startAt = performance.now()
   try {
-    const options = new faceapi.TinyFaceDetectorOptions({ inputSize: 160, scoreThreshold: 0.45 })
+    const options = new faceapi.TinyFaceDetectorOptions({ inputSize: 160, scoreThreshold: 0.4 })
     const result = await faceapi.detectSingleFace(video, options).withFaceLandmarks()
     const endAt = performance.now()
     if (PROFILE) {
@@ -120,7 +127,8 @@ async function detect(): Promise<void> {
         consecutiveSame = 1
         lastResultKey = key
       }
-      if (consecutiveSame >= 4) setIntervalAdaptive(SLOW_INTERVAL_MS)
+      if (currentAppPhase === 'BREAK_COUNTDOWN' || currentAppPhase === 'ALERT') setIntervalAdaptive(BREAK_INTERVAL_MS)
+      else if (consecutiveSame >= 3) setIntervalAdaptive(SLOW_INTERVAL_MS)
       else setIntervalAdaptive(FAST_INTERVAL_MS)
     } else {
       report({ facePresent: false, lookingAway: false, error: null })
@@ -236,7 +244,7 @@ function scheduleRetry(): void {
 }
 
 vision?.ready()
-vision?.onForceStart(() => void start())
+vision?.onForceStart?.(() => void start())
 try {
   const api = (globalThis as any).api
   if (api && api.onSettings) {
@@ -255,6 +263,15 @@ try {
   if (vapi && typeof vapi.onStart === 'function') {
     vapi.onStart(() => {
       if (phase === 'idle') void start()
+    })
+  }
+  if (vapi && typeof vapi.onPhase === 'function') {
+    vapi.onPhase((p: string) => {
+      currentAppPhase = p
+      if (phase === 'running') {
+        if (p === 'BREAK_COUNTDOWN' || p === 'ALERT') setIntervalAdaptive(BREAK_INTERVAL_MS)
+        else setIntervalAdaptive(FAST_INTERVAL_MS)
+      }
     })
   }
 } catch {}

@@ -858,6 +858,7 @@ function handleEvents(events: string[]): void {
     sendChime('alert')
     if (lastChimePhase !== 'ALERT') {
       lastChimePhase = 'ALERT'
+      broadcastVisionPhase(engine.getPhase())
       if (Notification.isSupported() && store.settings.autoStartBreak) {
         // A short system notification makes the reminder visible even while the
         // pet is behind a fullscreen window.
@@ -876,17 +877,28 @@ function handleEvents(events: string[]): void {
   if (events.includes('break-start')) {
     lastChimePhase = 'BREAK_COUNTDOWN'
     resetBreakTracking()
+    broadcastVisionPhase(engine.getPhase())
   }
   if (events.includes('break-complete')) {
     sendChime('complete')
     lastChimePhase = 'HAPPY'
     resetBreakTracking()
+    broadcastVisionPhase(engine.getPhase())
   }
   if (events.includes('work-start')) {
     lastChimePhase = 'WORKING'
     pausedByVision = false
     awaySince = null
     resetBreakTracking()
+    broadcastVisionPhase(engine.getPhase())
+  }
+}
+
+function broadcastVisionPhase(phase: Phase): void {
+  if (visionWindow && !visionWindow.isDestroyed()) {
+    try {
+      visionWindow.webContents.send(IPC.visionPhase, phase)
+    } catch {}
   }
 }
 
@@ -900,10 +912,14 @@ function startTicker(): void {
       console.error('vision tick error', error)
     }
     const result = engine.tick(now)
-    if (result.events.length) handleEvents(result.events)
+    if (result.events.length) {
+      handleEvents(result.events)
+      broadcastVisionPhase(engine.getPhase())
+    }
     if (result.changed) {
       store.touch()
       updateTray()
+      broadcastVisionPhase(engine.getPhase())
     }
     const s2 = snapshot()
     const t2 = `BlinkBuddy — ${phaseLabel(s2)}`
