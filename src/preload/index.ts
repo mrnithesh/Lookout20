@@ -10,7 +10,7 @@ import type {
   VisionState
 } from '../shared/types'
 
-export interface BlinkBuddyApi {
+export interface Lookout20Api {
   getBootstrap: () => Promise<Bootstrap>
   updateSettings: (patch: Partial<Settings>) => Promise<{
     ok: boolean
@@ -54,7 +54,7 @@ export interface AvatarResult {
   avatars?: AvatarPack[]
 }
 
-const api: BlinkBuddyApi = {
+const api: Lookout20Api = {
   getBootstrap: () => ipcRenderer.invoke(IPC.bootstrap),
   updateSettings: (patch) => ipcRenderer.invoke(IPC.updateSettings, patch),
   onState: (callback) => {

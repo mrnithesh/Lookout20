@@ -1,5 +1,5 @@
 /**
- * Generates BlinkBuddy's app icon and tray icon as PNGs (and a 256px ICO)
+ * Generates Lookout20's app icon and tray icon as PNGs (and a 256px ICO)
  * with no external image dependencies.
  *
  * Run with: npm run icons
@@ -83,11 +83,11 @@ function shade(u, v) {
   const boxDistance = outside + inside - radius
   if (boxDistance > 0) return [0, 0, 0, 0]
 
-  // Background gradient
+  // Botanical pine gradient
   const t = clamp01((u + v) / 2)
-  const r = Math.round(mix(45, 14, t))
-  const g = Math.round(mix(212, 165, t))
-  const b = Math.round(mix(191, 233, t))
+  const r = Math.round(mix(56, 36, t))
+  const g = Math.round(mix(132, 85, t))
+  const b = Math.round(mix(106, 69, t))
   let out = [r, g, b, 255]
 
   const paint = (hit, color) => {

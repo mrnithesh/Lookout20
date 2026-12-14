@@ -519,7 +519,7 @@ export function SettingsApp(): JSX.Element {
   }, [previewLines, previewIndex, avatar?.name, state?.streak, settings?.breakSeconds])
 
   if (!settings || !boot || !avatar) {
-    return <div className="settings-loading">Loading BlinkBuddy...</div>
+    return <div className="settings-loading">Loading Lookout20...</div>
   }
 
   if (!settings.onboardingCompleted) {
@@ -561,7 +561,7 @@ export function SettingsApp(): JSX.Element {
             <AvatarPreview pack={avatar} state="idle" />
           </div>
           <div>
-            <h1>BlinkBuddy</h1>
+            <h1>Lookout20</h1>
             <span>20-20-20 companion</span>
           </div>
         </div>

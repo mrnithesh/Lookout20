@@ -15,8 +15,8 @@ interface VisionApi {
 const vision = (window as unknown as { vision?: VisionApi }).vision
 const video = document.getElementById('video') as HTMLVideoElement
 
-const LOCAL_WASM = 'blinkbuddy-model://models/wasm'
-const LOCAL_TASK = 'blinkbuddy-model://models/face_landmarker.task'
+const LOCAL_WASM = 'lookout20-model://models/wasm'
+const LOCAL_TASK = 'lookout20-model://models/face_landmarker.task'
 const START_RETRY_MS = 4000
 const MAX_START_RETRIES = 3
 

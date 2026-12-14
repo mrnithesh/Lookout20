@@ -130,7 +130,7 @@ export class AvatarManager {
       const resolved = path.resolve(packDir, file)
       if (!isInside(packDir, resolved)) continue
       await ensureImage(resolved)
-      states[state] = `blinkbuddy-avatar://${id}/${encodeURIComponent(file)}`
+      states[state] = `lookout20-avatar://${id}/${encodeURIComponent(file)}`
     }
 
     let fallback: string | null = null
@@ -138,7 +138,7 @@ export class AvatarManager {
       const resolved = path.resolve(packDir, fallbackName)
       if (isInside(packDir, resolved)) {
         await ensureImage(resolved)
-        fallback = `blinkbuddy-avatar://${id}/${encodeURIComponent(fallbackName)}`
+        fallback = `lookout20-avatar://${id}/${encodeURIComponent(fallbackName)}`
       }
     }
 

@@ -1,8 +1,8 @@
-import type { BlinkBuddyApi } from '../preload/index'
+import type { Lookout20Api } from '../preload/index'
 
 declare global {
   interface Window {
-    api: BlinkBuddyApi
+    api: Lookout20Api
   }
 }
 
