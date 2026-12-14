@@ -13,13 +13,13 @@ export type AvatarState = 'idle' | 'alert' | 'counting' | 'happy' | 'sleeping'
 
 export const AVATAR_STATES: AvatarState[] = ['idle', 'alert', 'counting', 'happy', 'sleeping']
 
-export type MessageGroup = 'alert' | 'counting' | 'happy' | 'snooze' | 'idle' | 'redirect'
+export type MessageGroup = 'alert' | 'counting' | 'happy' | 'snooze' | 'idle' | 'redirect' | 'blink'
 
 export type Motion = 'breathe' | 'bounce' | 'wiggle' | 'dance' | 'shake' | 'tilt'
 
 export const MOTIONS: Motion[] = ['breathe', 'bounce', 'wiggle', 'dance', 'shake', 'tilt']
 
-export const MESSAGE_GROUPS: MessageGroup[] = ['alert', 'counting', 'happy', 'snooze', 'idle', 'redirect']
+export const MESSAGE_GROUPS: MessageGroup[] = ['alert', 'counting', 'happy', 'snooze', 'idle', 'redirect', 'blink']
 
 export type MessageOverrides = Partial<Record<MessageGroup, string[]>>
 
@@ -51,6 +51,23 @@ export interface VisionSettings {
   breakExtendSeconds: number
   /** Talk to the user (bubble + sound) while they stay on screen during a break. */
   nudgeDuringBreak: boolean
+  /** Track blink rate and gently nudge when blinking drops too low. */
+  blinkReminder: boolean
+  /** Minimum blinks/min before sending a gentle blink nudge during work. */
+  minBlinksPerMinute: number
+  /** Save battery (lower FPS during idle/away). */
+  batterySave: boolean
+  /** Calibrated neutral head yaw (degrees). */
+  yawOffset: number
+  /** Calibrated neutral head pitch (degrees). */
+  pitchOffset: number
+}
+
+export interface VisionConfig {
+  batterySave: boolean
+  blinkReminder: boolean
+  yawOffset: number
+  pitchOffset: number
 }
 
 export interface Settings {
@@ -77,6 +94,17 @@ export interface VisionState {
   hasPermission: boolean | null
   facePresent: boolean
   lookingAway: boolean
+  /** Raw head yaw in degrees (negative = left, positive = right). */
+  yawDeg: number
+  /** Raw head pitch in degrees (negative = down, positive = up). */
+  pitchDeg: number
+  /** Eye gaze deviated away from screen even when head faces forward. */
+  gazeAway: boolean
+  /** Rolling blinks per minute over the last 60 seconds of active work. */
+  blinksPerMin: number
+  /** Total blinks detected in the current session. */
+  totalBlinks: number
+  lastBlinkAt: number | null
   awayMs: number
   lastSeenAt: number | null
   error: string | null
@@ -118,11 +146,11 @@ export interface Bootstrap {
 
 export type ChimeKind = 'alert' | 'complete' | 'lookaway'
 
-/** Main → pet while a break is running and the user is still on screen.
- * 'hold' freezes the countdown (sticky bubble), 'nudge' is the periodic nag
- * (message + sound), 'release' hands the countdown bubble back. */
+/** Main → pet while a break is running and the user is still on screen,
+ * or during work when blink rate drops too low. */
 export interface PetNudgeEvent {
-  kind: 'hold' | 'nudge' | 'release'
+  kind: 'hold' | 'nudge' | 'release' | 'blink'
+  blinksPerMin?: number
 }
 
 export type TimerEvent =

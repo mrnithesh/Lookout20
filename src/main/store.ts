@@ -53,12 +53,26 @@ function sanitizeSettings(raw: unknown): Settings {
       typeof visionRaw.nudgeDuringBreak === 'boolean'
         ? visionRaw.nudgeDuringBreak
         : DEFAULT_SETTINGS.vision.nudgeDuringBreak,
+    blinkReminder:
+      typeof visionRaw.blinkReminder === 'boolean'
+        ? visionRaw.blinkReminder
+        : DEFAULT_SETTINGS.vision.blinkReminder,
+    minBlinksPerMinute: clamp(
+      Number(visionRaw.minBlinksPerMinute),
+      2,
+      30,
+      DEFAULT_SETTINGS.vision.minBlinksPerMinute
+    ),
     breakExtendSeconds: clamp(
       Number(visionRaw.breakExtendSeconds),
       5,
       120,
       DEFAULT_SETTINGS.vision.breakExtendSeconds
-    )
+    ),
+    batterySave:
+      typeof visionRaw.batterySave === 'boolean' ? visionRaw.batterySave : DEFAULT_SETTINGS.vision.batterySave,
+    yawOffset: clamp(Number(visionRaw.yawOffset), -45, 45, DEFAULT_SETTINGS.vision.yawOffset),
+    pitchOffset: clamp(Number(visionRaw.pitchOffset), -45, 45, DEFAULT_SETTINGS.vision.pitchOffset)
   }
 
   return {

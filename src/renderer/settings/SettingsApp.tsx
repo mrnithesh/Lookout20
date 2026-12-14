@@ -20,7 +20,8 @@ const GROUP_LABELS: Record<MessageGroup, string> = {
   happy: 'Finished',
   snooze: 'Snoozed',
   idle: 'Idle chatter',
-  redirect: 'Stay-at-screen nudges'
+  redirect: 'Stay-at-screen nudges',
+  blink: 'Blink reminders'
 }
 
 const PHASE_LABELS: Record<Phase, string> = {

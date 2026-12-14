@@ -8,7 +8,7 @@ const MAX_FILE_BYTES = 5 * 1024 * 1024
 const MAX_PACK_FILES = 60
 const IMAGE_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.webp', '.gif', '.apng', '.svg'])
 const MOTION_SET = new Set<string>(MOTIONS)
-const GROUPS: MessageGroup[] = ['alert', 'counting', 'happy', 'snooze', 'idle', 'redirect']
+const GROUPS: MessageGroup[] = ['alert', 'counting', 'happy', 'snooze', 'idle', 'redirect', 'blink']
 
 const MIME: Record<string, string> = {
   '.png': 'image/png',
