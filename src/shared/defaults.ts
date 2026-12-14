@@ -11,14 +11,18 @@ export const HAPPY_MS = 9000
 export const SNOOZE_MS = 5 * 60 * 1000
 
 export const DEFAULT_VISION: VisionSettings = {
-  enabled: true,
-  privacyAccepted: true,
+  enabled: false,
+  privacyAccepted: false,
   requireFaceForWork: true,
   awayThresholdSeconds: 20,
   verifyBreak: true,
   breakExtendSeconds: 40,
   nudgeDuringBreak: true,
-  batterySave: true
+  blinkReminder: true,
+  minBlinksPerMinute: 8,
+  batterySave: true,
+  yawOffset: 0,
+  pitchOffset: 0
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -85,6 +89,12 @@ const sharedRedirect = [
   'Look far away — the break only counts out there.'
 ]
 
+const sharedBlink = [
+  'Gentle reminder: slow blink a couple of times.',
+  'Your blink rate dropped — give your eyes a soft blink.',
+  'Dry-eye check: blink slowly three times.'
+]
+
 export function defaultMessages(flavor: {
   alert?: string[]
   counting?: string[]
@@ -92,6 +102,7 @@ export function defaultMessages(flavor: {
   snooze?: string[]
   idle?: string[]
   redirect?: string[]
+  blink?: string[]
 } = {}): Record<MessageGroup, string[]> {
   return {
     alert: flavor.alert ?? sharedAlert,
@@ -99,12 +110,14 @@ export function defaultMessages(flavor: {
     happy: flavor.happy ?? sharedHappy,
     snooze: flavor.snooze ?? sharedSnooze,
     idle: flavor.idle ?? sharedIdle,
-    redirect: flavor.redirect ?? sharedRedirect
+    redirect: flavor.redirect ?? sharedRedirect,
+    blink: flavor.blink ?? sharedBlink
   }
 }
 
-/** Fallback pool for packs that predate the redirect group. */
+/** Fallback pools for packs that predate newer message groups. */
 export const DEFAULT_REDIRECT_MESSAGES = sharedRedirect
+export const DEFAULT_BLINK_MESSAGES = sharedBlink
 
 export function builtinAvatars(): AvatarPack[] {
   return [

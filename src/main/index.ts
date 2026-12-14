@@ -35,8 +35,8 @@ import type {
 } from '../shared/types'
 import { MESSAGE_GROUPS } from '../shared/types'
 
-const PET_WIDTH = 320
-const PET_HEIGHT = 360
+const PET_WIDTH = 340
+const PET_HEIGHT = 340
 const EDGE_MARGIN = 16
 
 // Smoke runs get an isolated, disposable user-data dir before the
@@ -84,6 +84,12 @@ let visionState: VisionState = {
   hasPermission: null,
   facePresent: false,
   lookingAway: false,
+  yawDeg: 0,
+  pitchDeg: 0,
+  gazeAway: false,
+  blinksPerMin: 0,
+  totalBlinks: 0,
+  lastBlinkAt: null,
   awayMs: 0,
   lastSeenAt: null,
   error: null
@@ -116,6 +122,10 @@ const BREAK_NUDGE_INTERVAL_MS = 10000
 /** Hold the ALERT phase while user stays on screen before starting break. */
 let alertHold = false
 let alertNudgedAt = 0
+let workPresentSince: number | null = null
+let lastBlinkNudgeAt = 0
+const BLINK_WARMUP_MS = 45_000
+const BLINK_COOLDOWN_MS = 240_000
 
 function isDev(): boolean {
   return !app.isPackaged
@@ -140,11 +150,11 @@ function visionPreloadPath(): string {
   return path.join(__dirname, '../preload/vision.js')
 }
 
-/** Face-api weights fetched once at build time via `npm run fetch:models`. */
+/** MediaPipe WASM & FaceLandmarker assets fetched via `npm run fetch:models`. */
 function modelsBasePath(): string {
   return app.isPackaged
-    ? path.join(process.resourcesPath, 'models', 'face-api')
-    : path.join(app.getAppPath(), 'resources', 'models', 'face-api')
+    ? path.join(process.resourcesPath, 'models', 'mediapipe')
+    : path.join(app.getAppPath(), 'resources', 'models', 'mediapipe')
 }
 
 /* ------------------------------------------------------------------ */
@@ -278,13 +288,13 @@ function createSettingsWindow(): void {
   }
 
   settingsWindow = new BrowserWindow({
-    width: 980,
-    height: 780,
-    minWidth: 760,
-    minHeight: 600,
+    width: 860,
+    height: 600,
+    minWidth: 720,
+    minHeight: 500,
     show: false,
-    title: 'BlinkBuddy Settings',
-    backgroundColor: '#0b1220',
+    title: 'BlinkBuddy',
+    backgroundColor: '#f6f6f3',
     autoHideMenuBar: true,
     webPreferences: {
       preload: preloadPath(),
@@ -431,11 +441,25 @@ function createVisionWindow(): void {
   loadPage(visionWindow, 'vision')
 }
 
+function sendVisionConfig(): void {
+  if (!visionWindow || visionWindow.isDestroyed()) return
+  const v = store.settings.vision
+  try {
+    visionWindow.webContents.send(IPC.visionConfig, {
+      batterySave: v.batterySave,
+      blinkReminder: v.blinkReminder,
+      yawOffset: v.yawOffset,
+      pitchOffset: v.pitchOffset
+    })
+  } catch {}
+}
+
 function ensureVisionRunning(): void {
   const active = store.settings.vision.enabled && store.settings.vision.privacyAccepted
   visionState.enabled = active
   if (active) {
     createVisionWindow()
+    sendVisionConfig()
   } else if (visionWindow && !visionWindow.isDestroyed()) {
     try {
       visionWindow.webContents.send(IPC.visionIdle)
@@ -477,8 +501,9 @@ function resumeIfPausedByVision(now: number): void {
   sendState()
 }
 
-function sendPetNudge(kind: PetNudgeEvent['kind']): void {
-  broadcast(petWindow, 'pet', IPC.petNudge, { kind })
+function sendPetNudge(kind: PetNudgeEvent['kind'], blinksPerMin?: number): void {
+  const payload: PetNudgeEvent = blinksPerMin !== undefined ? { kind, blinksPerMin } : { kind }
+  broadcast(petWindow, 'pet', IPC.petNudge, payload)
 }
 
 function nudgeBreak(now: number): void {
@@ -615,8 +640,25 @@ function applyVisionToTimer(now: number): void {
 
   if (phase !== 'WORKING') {
     awaySince = null
+    workPresentSince = null
     if (pausedByVision && phase !== 'PAUSED') pausedByVision = false
     return
+  }
+
+  const atScreen = fresh && visionState.facePresent && !visionState.lookingAway
+  if (atScreen) {
+    if (workPresentSince === null) workPresentSince = now
+    if (
+      v.blinkReminder &&
+      now - workPresentSince >= BLINK_WARMUP_MS &&
+      visionState.blinksPerMin < v.minBlinksPerMinute &&
+      now - lastBlinkNudgeAt >= BLINK_COOLDOWN_MS
+    ) {
+      lastBlinkNudgeAt = now
+      sendPetNudge('blink', visionState.blinksPerMin)
+    }
+  } else {
+    workPresentSince = null
   }
 
   if (!v.requireFaceForWork) {
@@ -631,7 +673,6 @@ function applyVisionToTimer(now: number): void {
     return
   }
 
-  const atScreen = visionState.facePresent && !visionState.lookingAway
   if (atScreen) {
     awaySince = null
     visionState.awayMs = 0
@@ -961,7 +1002,11 @@ function bootstrap(): Bootstrap {
 }
 
 function registerIpc(): void {
-  ipcMain.handle(IPC.bootstrap, () => bootstrap())
+  ipcMain.handle(IPC.bootstrap, () => {
+    lastVisionStateSent = ''
+    setTimeout(sendVisionState, 50)
+    return bootstrap()
+  })
 
   ipcMain.handle(IPC.updateSettings, (_event, patch: Partial<Settings>) => {
     try {
@@ -1037,6 +1082,7 @@ function registerIpc(): void {
 
   ipcMain.on(IPC.visionReady, () => {
     ensureVisionRunning()
+    sendVisionConfig()
   })
 
   ipcMain.on(IPC.visionIdle, () => {
@@ -1306,7 +1352,7 @@ function runSmokeCheck(): void {
     }
     // Sim variants persist their settings tweaks into the disposable profile;
     // real-camera runs always restart from the on-by-default vision state.
-    store.update({ vision: { ...store.settings.vision, enabled: true } })
+    store.update({ vision: { ...store.settings.vision, enabled: true, privacyAccepted: true } })
     ensureVisionRunning()
     createSettingsWindow()
     setTimeout(async () => {
@@ -1320,7 +1366,7 @@ function runSmokeCheck(): void {
             title: document.title,
             hasApi: Boolean(window.api),
             rootChildren: document.getElementById('root')?.childElementCount ?? 0,
-            cards: document.querySelectorAll('.card').length,
+            sections: document.querySelectorAll('.section-block').length,
             avatarTiles: document.querySelectorAll('.avatar-tile').length,
             bubble: document.querySelector('.bubble-text')?.textContent ?? null,
             countdown: document.querySelector('.countdown-number')?.textContent ?? null,
@@ -1384,15 +1430,6 @@ async function init(): Promise<void> {
   await avatars.ensureDir()
   await refreshAvatars()
 
-  // One-time opt-in: settings saved before the camera feature shipped have
-  // privacyAccepted=false. Enable it once for those users. Someone who later
-  // turns the camera off keeps privacyAccepted=true and stays off.
-  if (!store.settings.vision.privacyAccepted) {
-    store.update({
-      vision: { ...store.settings.vision, enabled: true, privacyAccepted: true }
-    })
-  }
-
   const settings = store.settings
   engine = new TimerEngine(configFromSettings(settings, HAPPY_MS), settings.stats, Date.now())
 
@@ -1420,19 +1457,30 @@ async function init(): Promise<void> {
     }
   })
 
-  // Serves the locally bundled face-api weights so vision works offline.
+  // Serves locally bundled MediaPipe WASM & model assets so vision works offline.
   protocol.handle('blinkbuddy-model', async (request) => {
     try {
-      // face-api concatenates model URLs as strings, so "models" can appear
-      // either as the authority or as the first path segment.
       const url = new URL(request.url)
       const raw = decodeURIComponent(url.pathname.replace(/^\//, ''))
-      const fileName = raw.startsWith('models/') ? raw.slice('models/'.length) : raw
-      if (!fileName || fileName.includes('/') || fileName.includes('..')) {
+      const rel = raw.startsWith('models/') ? raw.slice('models/'.length) : raw
+      if (!rel || rel.includes('..')) {
         return new Response('Not found', { status: 404 })
       }
-      const data = await fs.promises.readFile(path.join(modelsBasePath(), fileName))
-      const mime = fileName.endsWith('.json') ? 'application/json' : 'application/octet-stream'
+      const base = path.resolve(modelsBasePath())
+      const resolved = path.resolve(base, rel)
+      if (!resolved.startsWith(base + path.sep)) {
+        return new Response('Not found', { status: 404 })
+      }
+      const data = await fs.promises.readFile(resolved)
+      const ext = path.extname(resolved).toLowerCase()
+      const mime =
+        ext === '.wasm'
+          ? 'application/wasm'
+          : ext === '.js' || ext === '.mjs'
+            ? 'application/javascript'
+            : ext === '.json'
+              ? 'application/json'
+              : 'application/octet-stream'
       return new Response(new Uint8Array(data), {
         headers: { 'content-type': mime, 'cache-control': 'public, max-age=604800' }
       })

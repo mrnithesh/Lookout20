@@ -1,4 +1,6 @@
-import * as faceapi from 'face-api.js'
+import { FaceLandmarker, FilesetResolver } from '@mediapipe/tasks-vision'
+import type { Classifications, FaceLandmarkerResult, Matrix } from '@mediapipe/tasks-vision'
+import type { VisionConfig } from '@shared/types'
 
 interface VisionApi {
   update: (state: Record<string, unknown>) => void
@@ -7,72 +9,200 @@ interface VisionApi {
   onIdle?: (callback: () => void) => () => void
   onStart?: (callback: () => void) => () => void
   onPhase?: (callback: (phase: string) => void) => () => void
+  onConfig?: (callback: (config: VisionConfig) => void) => () => void
 }
 
 const vision = (window as unknown as { vision?: VisionApi }).vision
-
 const video = document.getElementById('video') as HTMLVideoElement
 
-/** Bundled weights served by the main process - works fully offline. */
-const LOCAL_MODELS = 'blinkbuddy-model://models/'
+const LOCAL_WASM = 'blinkbuddy-model://models/wasm'
+const LOCAL_TASK = 'blinkbuddy-model://models/face_landmarker.task'
 const START_RETRY_MS = 4000
 const MAX_START_RETRIES = 3
-const PROFILE = Boolean((globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env?.BLINKBUDDY_VISION_PROFILE)
 
-const BASE_INTERVAL_MS = 1500
-const FAST_INTERVAL_MS = 600
-const SLOW_INTERVAL_MS = 1200
-const BREAK_INTERVAL_MS = 500
+const BLINK_ACTIVE_MS = 90
+const BLINK_BATTERY_MS = 120
+const WORK_FAST_MS = 380
+const WORK_BATTERY_MS = 600
+const BREAK_INTERVAL_MS = 200
+const AWAY_INTERVAL_MS = 650
 
+const YAW_THRESHOLD_DEG = 22
+const PITCH_UP_THRESHOLD_DEG = 16
+const PITCH_DOWN_THRESHOLD_DEG = 22
+
+const BLINK_CLOSE_SCORE = 0.44
+const BLINK_OPEN_SCORE = 0.24
+const BLINK_MIN_DURATION_MS = 50
+const BLINK_MAX_DURATION_MS = 650
+
+let landmarker: FaceLandmarker | null = null
 let phase: 'idle' | 'starting' | 'running' = 'idle'
 let detectTimer: number | null = null
 let stream: MediaStream | null = null
 let retries = 0
 let retryTimer: number | null = null
 let inFlight = false
-let frameCallbackId: number | null = null
-let lastFrameTime = 0
-let intervalMs = BASE_INTERVAL_MS
-let consecutiveSame = 0
-let lastResultKey = ''
-let batterySave = true
-let profileCount = 0
-let currentAppPhase = ''
+let lastVideoTime = -1
+let lastDetectTs = 0
+let currentAppPhase = 'WORKING'
+
+let config: VisionConfig = {
+  batterySave: true,
+  blinkReminder: true,
+  yawOffset: 0,
+  pitchOffset: 0
+}
+
+// Temporal smoothing / hysteresis state
+let smoothedFacePresent = false
+let smoothedLookingAway = false
+let missedFrames = 0
+let presentFrames = 0
+let awayFrames = 0
+let atScreenFrames = 0
+
+// Blink tracking state
+let eyeClosed = false
+let eyeClosedAt = 0
+let totalBlinks = 0
+let lastBlinkAt: number | null = null
+const blinkTimestamps: number[] = []
 
 function report(patch: Record<string, unknown>): void {
   vision?.update(patch)
 }
 
-async function loadModels(): Promise<boolean> {
+async function ensureLandmarker(): Promise<boolean> {
+  if (landmarker) return true
   try {
-    await faceapi.nets.tinyFaceDetector.loadFromUri(LOCAL_MODELS)
-    await faceapi.nets.faceLandmark68Net.loadFromUri(LOCAL_MODELS)
-    if (PROFILE) console.log('[vision][profile] face models loaded from', LOCAL_MODELS)
-    else console.log('[vision] face models loaded from', LOCAL_MODELS)
+    const fileset = await FilesetResolver.forVisionTasks(LOCAL_WASM)
+    const baseOptions = { modelAssetPath: LOCAL_TASK }
+    const sharedOpts = {
+      runningMode: 'VIDEO' as const,
+      numFaces: 1,
+      minFaceDetectionConfidence: 0.5,
+      minFacePresenceConfidence: 0.5,
+      minTrackingConfidence: 0.5,
+      outputFaceBlendshapes: true,
+      outputFacialTransformationMatrixes: true
+    }
+
+    try {
+      landmarker = await FaceLandmarker.createFromOptions(fileset, {
+        baseOptions: { ...baseOptions, delegate: 'GPU' },
+        ...sharedOpts
+      })
+      console.log('[vision] MediaPipe FaceLandmarker loaded (GPU delegate)')
+    } catch {
+      landmarker = await FaceLandmarker.createFromOptions(fileset, {
+        baseOptions: { ...baseOptions, delegate: 'CPU' },
+        ...sharedOpts
+      })
+      console.log('[vision] MediaPipe FaceLandmarker loaded (CPU delegate)')
+    }
     return true
   } catch (error) {
-    console.error('[vision] bundled models failed to load', error)
+    console.error('[vision] MediaPipe initialization failed', error)
     report({
       facePresent: false,
       lookingAway: false,
-      error: 'Bundled face models could not be loaded. Run: npm run fetch:models'
+      error: 'Bundled MediaPipe face model failed to load. Run: npm run fetch:models'
     })
     return false
   }
 }
 
-function isLookingAway(
-  detection: faceapi.WithFaceLandmarks<{ detection: faceapi.FaceDetection }, faceapi.FaceLandmarks68>
-): boolean {
-  const landmarks = detection.landmarks
-  const nose = landmarks.getNose()
-  const leftEye = landmarks.getLeftEye()
-  const rightEye = landmarks.getRightEye()
-  if (nose.length < 4 || leftEye.length < 4 || rightEye.length < 4) return false
-  const eyeCenterX = (leftEye[0].x + rightEye[3].x) / 2
-  const eyeSpan = Math.abs(rightEye[3].x - leftEye[0].x) || 1
-  const ratio = (nose[3].x - eyeCenterX) / eyeSpan
-  return Math.abs(ratio) > 0.28
+function blendshapeMap(classifications: Classifications | undefined): Map<string, number> {
+  const map = new Map<string, number>()
+  if (!classifications?.categories) return map
+  for (const cat of classifications.categories) {
+    map.set(cat.categoryName, cat.score)
+  }
+  return map
+}
+
+function extractPoseDeg(matrix: Matrix | undefined): { yawDeg: number; pitchDeg: number } {
+  if (!matrix?.data || matrix.data.length < 16) return { yawDeg: 0, pitchDeg: 0 }
+  const m = matrix.data
+  // Detect column-major (translation at 12..14) vs row-major (translation at 3,7,11)
+  const colTrans = Math.abs(m[12]) + Math.abs(m[13]) + Math.abs(m[14])
+  const rowTrans = Math.abs(m[3]) + Math.abs(m[7]) + Math.abs(m[11])
+  const colMajor = colTrans >= rowTrans
+
+  // Local +Z axis (nose-outward vector toward camera)
+  const fx = colMajor ? m[8] : m[2]
+  const fy = colMajor ? m[9] : m[6]
+  const fz = Math.max(0.001, Math.abs(colMajor ? m[10] : m[10]))
+
+  const yawDeg = Math.atan2(fx, fz) * (180 / Math.PI)
+  const pitchDeg = Math.atan2(fy, fz) * (180 / Math.PI)
+  return {
+    yawDeg: Math.round(yawDeg * 10) / 10,
+    pitchDeg: Math.round(pitchDeg * 10) / 10
+  }
+}
+
+function evaluateGazeAndPose(result: FaceLandmarkerResult, shapes: Map<string, number>): {
+  yawDeg: number
+  pitchDeg: number
+  gazeAway: boolean
+  away: boolean
+} {
+  const { yawDeg, pitchDeg } = extractPoseDeg(result.facialTransformationMatrixes?.[0])
+  const relYaw = yawDeg - config.yawOffset
+  const relPitch = pitchDeg - config.pitchOffset
+
+  const poseAway =
+    Math.abs(relYaw) > YAW_THRESHOLD_DEG ||
+    relPitch > PITCH_UP_THRESHOLD_DEG ||
+    relPitch < -PITCH_DOWN_THRESHOLD_DEG
+
+  const lookUp = ((shapes.get('eyeLookUpLeft') ?? 0) + (shapes.get('eyeLookUpRight') ?? 0)) / 2
+  const lookDown = ((shapes.get('eyeLookDownLeft') ?? 0) + (shapes.get('eyeLookDownRight') ?? 0)) / 2
+  const lookLeft = ((shapes.get('eyeLookOutLeft') ?? 0) + (shapes.get('eyeLookInRight') ?? 0)) / 2
+  const lookRight = ((shapes.get('eyeLookInLeft') ?? 0) + (shapes.get('eyeLookOutRight') ?? 0)) / 2
+
+  const gazeAway = lookUp > 0.42 || lookDown > 0.48 || Math.max(lookLeft, lookRight) > 0.5
+  return { yawDeg, pitchDeg, gazeAway, away: poseAway || gazeAway }
+}
+
+function updateBlinks(shapes: Map<string, number>, nowMs: number): number {
+  const left = shapes.get('eyeBlinkLeft') ?? 0
+  const right = shapes.get('eyeBlinkRight') ?? 0
+  const score = (left + right) / 2
+
+  if (!eyeClosed && score >= BLINK_CLOSE_SCORE) {
+    eyeClosed = true
+    eyeClosedAt = nowMs
+  } else if (eyeClosed && score <= BLINK_OPEN_SCORE) {
+    eyeClosed = false
+    const duration = nowMs - eyeClosedAt
+    if (duration >= BLINK_MIN_DURATION_MS && duration <= BLINK_MAX_DURATION_MS) {
+      totalBlinks += 1
+      lastBlinkAt = nowMs
+      blinkTimestamps.push(nowMs)
+    }
+  }
+
+  const cutoff = nowMs - 60_000
+  while (blinkTimestamps.length > 0 && blinkTimestamps[0] < cutoff) {
+    blinkTimestamps.shift()
+  }
+  return blinkTimestamps.length
+}
+
+function nextIntervalMs(): number {
+  if (currentAppPhase === 'BREAK_COUNTDOWN' || currentAppPhase === 'ALERT') {
+    return BREAK_INTERVAL_MS
+  }
+  if (!smoothedFacePresent) {
+    return config.batterySave ? 900 : AWAY_INTERVAL_MS
+  }
+  if (config.blinkReminder) {
+    return config.batterySave ? BLINK_BATTERY_MS : BLINK_ACTIVE_MS
+  }
+  return config.batterySave ? WORK_BATTERY_MS : WORK_FAST_MS
 }
 
 function scheduleNext(): void {
@@ -83,22 +213,12 @@ function scheduleNext(): void {
   }
   detectTimer = window.setTimeout(() => {
     detectTimer = null
-    void detect()
-  }, intervalMs)
+    detect()
+  }, nextIntervalMs())
 }
 
-function setIntervalAdaptive(nextInterval: number): void {
-  let effective = nextInterval
-  if (currentAppPhase === 'BREAK_COUNTDOWN' || currentAppPhase === 'ALERT') effective = BREAK_INTERVAL_MS
-  if (batterySave && currentAppPhase !== 'BREAK_COUNTDOWN' && currentAppPhase !== 'ALERT') effective = nextInterval * 1.3
-  intervalMs = Math.max(600, effective)
-  if (PROFILE && profileCount % 15 === 0) {
-    console.log(`[vision][profile] cadence interval=${intervalMs}ms batterySave=${batterySave} appPhase=${currentAppPhase}`)
-  }
-}
-
-async function detect(): Promise<void> {
-  if (phase !== 'running' || !video.videoWidth) {
+function detect(): void {
+  if (phase !== 'running' || !landmarker || video.readyState < 2 || !video.videoWidth) {
     scheduleNext()
     return
   }
@@ -106,59 +226,81 @@ async function detect(): Promise<void> {
     scheduleNext()
     return
   }
+  if (video.currentTime === lastVideoTime) {
+    scheduleNext()
+    return
+  }
+
   inFlight = true
-  const startAt = performance.now()
   try {
-    const options = new faceapi.TinyFaceDetectorOptions({ inputSize: 160, scoreThreshold: 0.4 })
-    const result = await faceapi.detectSingleFace(video, options).withFaceLandmarks()
-    const endAt = performance.now()
-    if (PROFILE) {
-      profileCount += 1
-      if (profileCount % 10 === 0) {
-        console.log(`[vision][profile] inference=${Math.round(endAt - startAt)}ms`)
+    lastVideoTime = video.currentTime
+    const perfNow = Math.max(lastDetectTs + 1, performance.now())
+    lastDetectTs = perfNow
+    const result = landmarker.detectForVideo(video, perfNow)
+    const nowMs = Date.now()
+    const hasFace = (result.faceLandmarks?.length ?? 0) > 0
+
+    if (hasFace) {
+      missedFrames = 0
+      presentFrames += 1
+      if (presentFrames >= 1) smoothedFacePresent = true
+
+      const shapes = blendshapeMap(result.faceBlendshapes?.[0])
+      const { yawDeg, pitchDeg, gazeAway, away } = evaluateGazeAndPose(result, shapes)
+      const blinksPerMin = updateBlinks(shapes, nowMs)
+
+      if (away) {
+        awayFrames += 1
+        atScreenFrames = 0
+        if (awayFrames >= 2) smoothedLookingAway = true
+      } else {
+        atScreenFrames += 1
+        awayFrames = 0
+        if (atScreenFrames >= 2) smoothedLookingAway = false
       }
-    }
-    if (result) {
-      const away = isLookingAway(result)
-      report({ facePresent: true, lookingAway: away, error: null })
-      const key = `f:${away ? 1 : 0}`
-      if (key === lastResultKey) consecutiveSame += 1
-      else {
-        consecutiveSame = 1
-        lastResultKey = key
-      }
-      if (currentAppPhase === 'BREAK_COUNTDOWN' || currentAppPhase === 'ALERT') {
-        setIntervalAdaptive(BREAK_INTERVAL_MS)
-      } else if (consecutiveSame >= 3) setIntervalAdaptive(SLOW_INTERVAL_MS)
-      else setIntervalAdaptive(FAST_INTERVAL_MS)
+
+      report({
+        facePresent: smoothedFacePresent,
+        lookingAway: smoothedLookingAway,
+        yawDeg,
+        pitchDeg,
+        gazeAway,
+        blinksPerMin,
+        totalBlinks,
+        lastBlinkAt,
+        error: null
+      })
     } else {
-      report({ facePresent: false, lookingAway: false, error: null })
-      const key = 'n'
-      if (key === lastResultKey) consecutiveSame += 1
-      else {
-        consecutiveSame = 1
-        lastResultKey = key
+      presentFrames = 0
+      missedFrames += 1
+      eyeClosed = false
+      if (missedFrames >= 2) {
+        smoothedFacePresent = false
+        smoothedLookingAway = false
+        awayFrames = 0
+        atScreenFrames = 0
       }
-      setIntervalAdaptive(FAST_INTERVAL_MS)
+
+      const cutoff = nowMs - 60_000
+      while (blinkTimestamps.length > 0 && blinkTimestamps[0] < cutoff) {
+        blinkTimestamps.shift()
+      }
+
+      report({
+        facePresent: smoothedFacePresent,
+        lookingAway: smoothedLookingAway,
+        gazeAway: false,
+        blinksPerMin: blinkTimestamps.length,
+        totalBlinks,
+        lastBlinkAt,
+        error: null
+      })
     }
   } catch (error) {
-    console.error('[vision] detection error', error)
-    consecutiveSame = 0
-    setIntervalAdaptive(FAST_INTERVAL_MS)
+    console.error('[vision] MediaPipe detection error', error)
   } finally {
     inFlight = false
     scheduleNext()
-  }
-}
-
-function onFrame(): void {
-  const now = performance.now()
-  if (now - lastFrameTime >= intervalMs && phase === 'running' && !inFlight) {
-    lastFrameTime = now
-    void detect()
-  }
-  if (phase === 'running' && 'requestVideoFrameCallback' in video) {
-    frameCallbackId = (video as HTMLVideoElement & { requestVideoFrameCallback: (cb: () => void) => number }).requestVideoFrameCallback(() => onFrame())
   }
 }
 
@@ -168,19 +310,19 @@ function stopRunning(): void {
     window.clearTimeout(detectTimer)
     detectTimer = null
   }
-  if (frameCallbackId !== null && 'cancelVideoFrameCallback' in video) {
-    try {
-      (video as HTMLVideoElement & { cancelVideoFrameCallback: (id: number) => void }).cancelVideoFrameCallback(frameCallbackId)
-    } catch {}
-    frameCallbackId = null
-  }
   if (stream) {
     for (const track of stream.getVideoTracks()) track.stop()
     stream = null
   }
   video.srcObject = null
-  consecutiveSame = 0
-  lastResultKey = ''
+  lastVideoTime = -1
+  smoothedFacePresent = false
+  smoothedLookingAway = false
+  missedFrames = 0
+  presentFrames = 0
+  awayFrames = 0
+  atScreenFrames = 0
+  eyeClosed = false
 }
 
 async function start(): Promise<void> {
@@ -191,14 +333,14 @@ async function start(): Promise<void> {
   if (phase !== 'idle') return
   phase = 'starting'
   try {
-    if (!(await loadModels())) {
+    if (!(await ensureLandmarker())) {
       phase = 'idle'
       scheduleRetry()
       return
     }
 
     stream = await navigator.mediaDevices.getUserMedia({
-      video: { width: { ideal: 320 }, height: { ideal: 240 }, frameRate: { ideal: 5, max: 8 } },
+      video: { width: { ideal: 320 }, height: { ideal: 240 }, frameRate: { ideal: 15, max: 30 } },
       audio: false
     })
     video.srcObject = stream
@@ -206,23 +348,15 @@ async function start(): Promise<void> {
 
     phase = 'running'
     retries = 0
-    intervalMs = FAST_INTERVAL_MS
-    consecutiveSame = 0
-    lastResultKey = ''
     console.log('[vision] camera stream started')
     report({ hasPermission: true, error: null })
-    lastFrameTime = performance.now()
-    void detect()
-    if ('requestVideoFrameCallback' in video) {
-      frameCallbackId = (video as HTMLVideoElement & { requestVideoFrameCallback: (cb: () => void) => number }).requestVideoFrameCallback(() => onFrame())
-    } else {
-      scheduleNext()
-    }
+    detect()
   } catch (error) {
     const name = error instanceof DOMException ? error.name : error instanceof Error ? error.name : 'unknown'
     const message = error instanceof Error ? error.message : String(error)
     console.error(`[vision] camera start failed ${name}: ${message}`)
-    const denied = error instanceof DOMException && (error.name === 'NotAllowedError' || error.name === 'PermissionDeniedError')
+    const denied =
+      error instanceof DOMException && (error.name === 'NotAllowedError' || error.name === 'PermissionDeniedError')
     report({
       hasPermission: false,
       facePresent: false,
@@ -246,34 +380,16 @@ function scheduleRetry(): void {
 
 vision?.ready()
 vision?.onForceStart?.(() => void start())
-try {
-  const api = (globalThis as any).api
-  if (api && api.onSettings) {
-    api.onSettings((settings: any) => {
-      if (settings?.vision?.batterySave !== undefined) batterySave = Boolean(settings.vision.batterySave)
-    })
-  }
-} catch {}
-try {
-  const vapi = (window as any).vision
-  if (vapi && typeof vapi.onIdle === 'function') {
-    vapi.onIdle(() => {
-      stopRunning()
-    })
-  }
-  if (vapi && typeof vapi.onStart === 'function') {
-    vapi.onStart(() => {
-      if (phase === 'idle') void start()
-    })
-  }
-  if (vapi && typeof vapi.onPhase === 'function') {
-    vapi.onPhase((p: string) => {
-      currentAppPhase = p
-      if (phase === 'running') {
-        if (p === 'BREAK_COUNTDOWN' || p === 'ALERT') setIntervalAdaptive(BREAK_INTERVAL_MS)
-        else setIntervalAdaptive(FAST_INTERVAL_MS)
-      }
-    })
-  }
-} catch {}
+vision?.onIdle?.(() => stopRunning())
+vision?.onStart?.(() => {
+  if (phase === 'idle') void start()
+})
+vision?.onPhase?.((p: string) => {
+  currentAppPhase = p
+  if (phase === 'running') scheduleNext()
+})
+vision?.onConfig?.((next: VisionConfig) => {
+  config = { ...config, ...next }
+})
+
 void start()
