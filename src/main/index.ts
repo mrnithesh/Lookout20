@@ -41,23 +41,24 @@ const EDGE_MARGIN = 16
 
 // Smoke runs get an isolated, disposable user-data dir before the
 // single-instance lock is taken so tests never collide with the real app.
-const SMOKE = Boolean(process.env['BLINKBUDDY_SMOKE'])
+const SMOKE = Boolean(process.env['LOOKOUT20_SMOKE'] || process.env['BLINKBUDDY_SMOKE'])
 if (SMOKE) {
-  app.setPath('userData', path.join(app.getPath('temp'), 'blinkbuddy-smoke-profile'))
+  app.setPath('userData', path.join(app.getPath('temp'), 'lookout20-smoke-profile'))
 }
 
 const SINGLE_INSTANCE = app.requestSingleInstanceLock()
 
 /** Smoke-only mode: synthetic vision reports drive the timer (no camera). */
-const SYNTHETIC_VISION = process.env['BLINKBUDDY_SMOKE'] === 'pause' || process.env['BLINKBUDDY_SMOKE'] === 'nudge'
+const SMOKE_MODE = process.env['LOOKOUT20_SMOKE'] || process.env['BLINKBUDDY_SMOKE']
+const SYNTHETIC_VISION = SMOKE_MODE === 'pause' || SMOKE_MODE === 'nudge'
 
 protocol.registerSchemesAsPrivileged([
   {
-    scheme: 'blinkbuddy-avatar',
+    scheme: 'lookout20-avatar',
     privileges: { standard: true, secure: true, supportFetchAPI: true, bypassCSP: false }
   },
   {
-    scheme: 'blinkbuddy-model',
+    scheme: 'lookout20-model',
     privileges: { standard: true, secure: true, supportFetchAPI: true, bypassCSP: false }
   }
 ])
@@ -293,7 +294,7 @@ function createSettingsWindow(): void {
     minWidth: 720,
     minHeight: 500,
     show: false,
-    title: 'BlinkBuddy',
+    title: 'Lookout20',
     backgroundColor: '#f6f6f3',
     autoHideMenuBar: true,
     webPreferences: {
@@ -398,7 +399,7 @@ function applyVisionReport(patch: Partial<VisionState>): void {
   if (visionState.enabled && visionState.facePresent) {
     visionState.lastSeenAt = Date.now()
   }
-  if (process.env['BLINKBUDDY_SMOKE']) {
+  if (SMOKE) {
     const now = Date.now()
     if (now - lastSmokeVisionLogAt >= 3000) {
       lastSmokeVisionLogAt = now
@@ -510,7 +511,7 @@ function nudgeBreak(now: number): void {
   breakNudgedAt = now
   sendChime('lookaway')
   sendPetNudge('nudge')
-  if (process.env['BLINKBUDDY_SMOKE']) {
+  if (SMOKE) {
     console.log('[smoke:vision] nudge sent')
   }
 }
@@ -522,7 +523,7 @@ function releaseBreakHold(now: number): void {
   breakLastHoldTick = 0
   engine.resumeBreak(now)
   sendPetNudge('release')
-  if (process.env['BLINKBUDDY_SMOKE']) {
+  if (SMOKE) {
     console.log('[smoke:vision] hold released')
   }
 }
@@ -595,7 +596,7 @@ function applyVisionToTimer(now: number): void {
         breakHolding = true
         breakLastHoldTick = now
         sendPetNudge('hold')
-        if (process.env['BLINKBUDDY_SMOKE']) {
+        if (SMOKE) {
           console.log('[smoke:vision] hold engaged')
         }
       } else {
@@ -609,7 +610,7 @@ function applyVisionToTimer(now: number): void {
         breakLastHoldTick = 0
         engine.endBreak(now)
         sendPetNudge('release')
-        if (process.env['BLINKBUDDY_SMOKE']) {
+        if (SMOKE) {
           console.log('[smoke:vision] hold budget exhausted - break ends')
         }
         updateTray()
@@ -698,13 +699,13 @@ function applyLaunchAtStartup(enabled: boolean): void {
   if (process.platform === 'linux') {
     try {
       const autostartDir = path.join(app.getPath('home'), '.config', 'autostart')
-      const desktopFile = path.join(autostartDir, 'blinkbuddy.desktop')
+      const desktopFile = path.join(autostartDir, 'lookout20.desktop')
       if (enabled) {
         fs.mkdirSync(autostartDir, { recursive: true })
         const exec = process.env['APPIMAGE'] || process.execPath
         fs.writeFileSync(
           desktopFile,
-          `[Desktop Entry]\nType=Application\nName=BlinkBuddy\nExec="${exec}"\nX-GNOME-Autostart-enabled=true\nTerminal=false\n`,
+          `[Desktop Entry]\nType=Application\nName=Lookout20\nExec="${exec}"\nX-GNOME-Autostart-enabled=true\nTerminal=false\n`,
           'utf8'
         )
       } else if (fs.existsSync(desktopFile)) {
@@ -802,7 +803,7 @@ function phaseLabel(state: TimerSnapshot): string {
     case 'PAUSED':
       return 'Paused'
     default:
-      return 'BlinkBuddy'
+      return 'Lookout20'
   }
 }
 
@@ -820,7 +821,7 @@ function createTray(): void {
     icon = nativeImage.createEmpty()
   }
   tray = new Tray(icon)
-  tray.setToolTip('BlinkBuddy')
+  tray.setToolTip('Lookout20')
   tray.on('double-click', () => createSettingsWindow())
   updateTray()
 }
@@ -828,7 +829,7 @@ function createTray(): void {
 function updateTray(): void {
   if (!tray) return
   const state = snapshot()
-  const tip = `BlinkBuddy — ${phaseLabel(state)}`
+  const tip = `Lookout20 — ${phaseLabel(state)}`
   if (tip !== lastTooltip) {
     lastTooltip = tip
     tray.setToolTip(tip)
@@ -843,7 +844,7 @@ function updateTray(): void {
   const inBreak = state.phase === 'ALERT' || state.phase === 'BREAK_COUNTDOWN' || state.phase === 'SNOOZED'
 
   const menu = Menu.buildFromTemplate([
-    { label: `BlinkBuddy — ${phaseLabel(state)}`, enabled: false },
+    { label: `Lookout20 — ${phaseLabel(state)}`, enabled: false },
     { label: `Today: ${state.breaksToday} breaks · Streak ${state.streak}`, enabled: false },
     { type: 'separator' },
     {
@@ -894,7 +895,7 @@ function updateTray(): void {
     } },
     { type: 'separator' },
     {
-      label: 'Quit BlinkBuddy',
+      label: 'Quit Lookout20',
       click: () => {
         app.quit()
       }
@@ -918,7 +919,7 @@ function handleEvents(events: string[]): void {
         // pet is behind a fullscreen window.
         try {
           new Notification({
-            title: 'BlinkBuddy — eyes up!',
+            title: 'Lookout20 — eyes up!',
             body: 'Look at something 20 feet away for 20 seconds.',
             silent: true
           }).show()
@@ -976,7 +977,7 @@ function startTicker(): void {
       broadcastVisionPhase(engine.getPhase())
     }
     const s2 = snapshot()
-    const t2 = `BlinkBuddy — ${phaseLabel(s2)}`
+    const t2 = `Lookout20 — ${phaseLabel(s2)}`
     if (tray && t2 !== lastTooltip) {
       lastTooltip = t2
       tray.setToolTip(t2)
@@ -1175,8 +1176,8 @@ function registerIpc(): void {
       return { ok: false, error: 'Invalid image data.' }
     }
     const result = await showSave({
-      title: 'Save your BlinkBuddy card',
-      defaultPath: path.join(app.getPath('pictures'), `blinkbuddy-${new Date().toISOString().slice(0, 10)}.png`),
+      title: 'Save your Lookout20 card',
+      defaultPath: path.join(app.getPath('pictures'), `lookout20-${new Date().toISOString().slice(0, 10)}.png`),
       filters: [{ name: 'PNG image', extensions: ['png'] }]
     })
     if (result.canceled || !result.filePath) return { ok: false, canceled: true }
@@ -1198,7 +1199,7 @@ async function importAvatarFile(filePath: string): Promise<unknown> {
 }
 
 function attachSmokeLogging(win: BrowserWindow, name: string): void {
-  if (!process.env['BLINKBUDDY_SMOKE']) return
+  if (!SMOKE) return
   console.log(`[smoke:${name}] window created`)
   win.webContents.on('console-message', (_event, level, message, line, sourceId) => {
     console.log(`[smoke:${name}] console(${level}) ${message} (${sourceId}:${line})`)
@@ -1342,11 +1343,11 @@ async function runNudgeSim(): Promise<void> {
 
 function runSmokeCheck(): void {
   setTimeout(() => {
-    if (process.env['BLINKBUDDY_SMOKE'] === 'pause') {
+    if (SMOKE_MODE === 'pause') {
       void runPauseSim().then(() => app.quit())
       return
     }
-    if (process.env['BLINKBUDDY_SMOKE'] === 'nudge') {
+    if (SMOKE_MODE === 'nudge') {
       void runNudgeSim().then(() => app.quit())
       return
     }
@@ -1381,7 +1382,7 @@ function runSmokeCheck(): void {
         }
         try {
           const image = await win.capturePage()
-          const target = path.join(app.getPath('temp'), `blinkbuddy-smoke-${name}.png`)
+          const target = path.join(app.getPath('temp'), `lookout20-smoke-${name}.png`)
           fs.writeFileSync(target, image.toPNG())
           console.log(`[smoke] captured ${target}`)
         } catch (error) {
@@ -1393,7 +1394,7 @@ function runSmokeCheck(): void {
         if (win && !win.isDestroyed()) await inspect(name, win)
       }
 
-      if (process.env['BLINKBUDDY_SMOKE'] === 'break') {
+      if (SMOKE_MODE === 'break') {
         engine.startBreak(Date.now())
         store.touch()
         updateTray()
@@ -1445,7 +1446,7 @@ async function init(): Promise<void> {
     return permission === 'media'
   })
 
-  protocol.handle('blinkbuddy-avatar', async (request) => {
+  protocol.handle('lookout20-avatar', async (request) => {
     try {
       const url = new URL(request.url)
       const id = url.hostname
@@ -1461,7 +1462,7 @@ async function init(): Promise<void> {
   })
 
   // Serves locally bundled MediaPipe WASM & model assets so vision works offline.
-  protocol.handle('blinkbuddy-model', async (request) => {
+  protocol.handle('lookout20-model', async (request) => {
     try {
       const url = new URL(request.url)
       const raw = decodeURIComponent(url.pathname.replace(/^\//, ''))
@@ -1515,13 +1516,13 @@ async function init(): Promise<void> {
     else positionPet(false)
   })
 
-  if (process.env['BLINKBUDDY_SMOKE']) {
+  if (SMOKE) {
     smokeTimer = setTimeout(() => runSmokeCheck(), 0)
   }
 }
 
 if (!SINGLE_INSTANCE) {
-  console.warn('Another BlinkBuddy instance is already running - quitting.')
+  console.warn('Another Lookout20 instance is already running - quitting.')
   app.quit()
 } else {
   app.on('second-instance', () => {
@@ -1530,7 +1531,7 @@ if (!SINGLE_INSTANCE) {
   })
 
   app.whenReady().then(init).catch((error) => {
-    console.error('Failed to start BlinkBuddy', error)
+    console.error('Failed to start Lookout20', error)
     app.quit()
   })
 

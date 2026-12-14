@@ -128,7 +128,7 @@ export function drawShareCard(breaks: number, streak: number, avatar: AvatarPack
 
   ctx.fillStyle = '#2d6a56'
   ctx.font = '600 22px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif'
-  ctx.fillText('BlinkBuddy  ·  20-20-20', 108, 134)
+  ctx.fillText('Lookout20  ·  20-20-20', 108, 134)
 
   ctx.fillStyle = '#18181b'
   ctx.font = '700 60px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif'

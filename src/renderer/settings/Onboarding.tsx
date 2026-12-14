@@ -80,7 +80,7 @@ export function Onboarding({
           <div className="onboarding-body">
             <h1>Meet your eye-break buddy</h1>
             <p className="onboarding-sub">
-              BlinkBuddy sits quietly in a corner of your screen and nudges you to rest your eyes on schedule. You can
+              Lookout20 sits quietly in a corner of your screen and nudges you to rest your eyes on schedule. You can
               upload your own image or avatar pack later too.
             </p>
             <div className="onboard-pets">
@@ -183,7 +183,7 @@ export function Onboarding({
           <div className="onboarding-body">
             <h1>Optional camera awareness</h1>
             <p className="onboarding-sub">
-              BlinkBuddy can optionally use your webcam locally via MediaPipe to pause when you step away, verify you
+              Lookout20 can optionally use your webcam locally via MediaPipe to pause when you step away, verify you
               look away during breaks, and remind you if your blink rate drops.
             </p>
             <div className="privacy-box">
@@ -225,7 +225,7 @@ export function Onboarding({
             </button>
           ) : (
             <button type="button" className="btn-primary onboard-next" onClick={() => void finish()}>
-              Start BlinkBuddy
+              Start Lookout20
             </button>
           )}
         </div>

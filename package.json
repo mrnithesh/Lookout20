@@ -1,10 +1,13 @@
 {
-  "name": "blinkbuddy",
+  "name": "lookout20",
   "version": "1.0.0",
-  "description": "A fun 20-20-20 eye break companion. Every 20 minutes, look 20 feet away for 20 seconds.",
+  "description": "A quiet 20-20-20 eye break companion. Every 20 minutes, look 20 feet away for 20 seconds.",
   "main": "./out/main/index.js",
-  "author": "BlinkBuddy",
-  "license": "MIT",
+  "author": {
+    "name": "Nithesh K",
+    "email": "mr.nithesh.k@gmail.com"
+  },
+  "license": "GPL-3.0-or-later",
   "private": true,
   "scripts": {
     "dev": "electron-vite dev",
@@ -39,9 +42,9 @@
     "vitest": "^2.1.8"
   },
   "build": {
-    "appId": "com.blinkbuddy.app",
-    "productName": "BlinkBuddy",
-    "copyright": "Copyright © 2026 BlinkBuddy",
+    "appId": "com.lookout20.app",
+    "productName": "Lookout20",
+    "copyright": "Copyright © 2026 Lookout20 Contributors",
     "directories": {
       "output": "release",
       "buildResources": "build"
@@ -68,7 +71,7 @@
       "icon": "build/icon.png",
       "hardenedRuntime": true,
       "extendInfo": {
-        "NSCameraUsageDescription": "BlinkBuddy can optionally use the camera on your device to detect if you are away from the screen. Video never leaves your device and is never recorded."
+        "NSCameraUsageDescription": "Lookout20 can optionally use the camera on your device for on-device presence, look-away, and blink-rate tracking. Video never leaves your device and is never recorded."
       }
     },
     "win": {
@@ -82,6 +85,7 @@
       "allowToChangeInstallationDirectory": true
     },
     "linux": {
+      "maintainer": "Nithesh K <mr.nithesh.k@gmail.com>",
       "target": [
         "AppImage",
         "deb"

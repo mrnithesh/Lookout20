@@ -1,6 +1,6 @@
 // Downloads the MediaPipe Face Landmarker task model and copies the local
-// WASM runtime from @mediapipe/tasks-vision so BlinkBuddy runs vision
-// 100% offline through blinkbuddy-model:// with zero runtime network calls.
+// WASM runtime from @mediapipe/tasks-vision so Lookout20 runs vision
+// 100% offline through lookout20-model:// with zero runtime network calls.
 // Run manually: npm run fetch:models
 import fs from 'node:fs'
 import path from 'node:path'

@@ -14,7 +14,7 @@ const samplePng = path.join(here, '..', 'resources', 'tray.png')
 let tempDir: string
 
 beforeEach(async () => {
-  tempDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'blinkbuddy-test-'))
+  tempDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'lookout20-test-'))
 })
 
 afterEach(async () => {
@@ -79,7 +79,7 @@ describe('AvatarManager', () => {
     expect(result.ok).toBe(true)
     expect(result.pack?.builtin).toBe(false)
     for (const state of AVATAR_STATES) {
-      expect(result.pack?.states[state]).toMatch(/^blinkbuddy-avatar:\/\/.+\.png$/)
+      expect(result.pack?.states[state]).toMatch(/^lookout20-avatar:\/\/.+\.png$/)
     }
 
     const packs = await manager.list()
