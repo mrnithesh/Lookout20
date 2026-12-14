@@ -18,6 +18,7 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
+      - run: npm run build
 
   build:
     needs: test
@@ -48,10 +49,10 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - uses: actions/upload-artifact@v4
         with:
-          name: blinkbuddy-${{ matrix.artifact }}
+          name: lookout20-${{ matrix.artifact }}
           path: |
             release/*.exe
             release/*.dmg
             release/*.AppImage
             release/*.deb
-          if-no-files-found: warn
+          if-no-files-found: error
