@@ -1,19 +1,16 @@
-import { useRef } from 'react'
+import { useId } from 'react'
 import type { AvatarState } from '@shared/types'
 
 interface Props {
   id: string
   state: AvatarState
   className?: string
-}
-
-function useGradientId(): string {
-  const ref = useRef(`bb-${Math.random().toString(36).slice(2, 9)}`)
-  return ref.current
+  nudgeKind?: 'blink' | 'redirect' | null
 }
 
 interface EyesProps {
   state: AvatarState
+  nudgeKind?: 'blink' | 'redirect' | null
   color?: string
   cxLeft?: number
   cxRight?: number
@@ -24,223 +21,371 @@ interface EyesProps {
 
 function Eyes({
   state,
-  color = '#33261f',
-  cxLeft = 47,
-  cxRight = 73,
-  cy = 57,
+  nudgeKind = null,
+  color = '#2b211b',
+  cxLeft = 48,
+  cxRight = 72,
+  cy = 52,
   scale = 1,
   blink = true
 }: EyesProps): JSX.Element {
   if (state === 'happy') {
     return (
-      <g stroke={color} strokeWidth={3.4} strokeLinecap="round" fill="none">
-        <path d={`M${cxLeft - 6} ${cy + 2} Q${cxLeft} ${cy - 7} ${cxLeft + 6} ${cy + 2}`} />
-        <path d={`M${cxRight - 6} ${cy + 2} Q${cxRight} ${cy - 7} ${cxRight + 6} ${cy + 2}`} />
+      <g stroke={color} strokeWidth={3} strokeLinecap="round" fill="none">
+        <path d={`M${cxLeft - 5.5} ${cy + 1.5} Q${cxLeft} ${cy - 6} ${cxLeft + 5.5} ${cy + 1.5}`} />
+        <path d={`M${cxRight - 5.5} ${cy + 1.5} Q${cxRight} ${cy - 6} ${cxRight + 5.5} ${cy + 1.5}`} />
       </g>
     )
   }
   if (state === 'sleeping') {
     return (
-      <g stroke={color} strokeWidth={3.2} strokeLinecap="round" fill="none">
-        <path d={`M${cxLeft - 6} ${cy} Q${cxLeft} ${cy + 5} ${cxLeft + 6} ${cy}`} />
-        <path d={`M${cxRight - 6} ${cy} Q${cxRight} ${cy + 5} ${cxRight + 6} ${cy}`} />
+      <g stroke={color} strokeWidth={2.8} strokeLinecap="round" fill="none">
+        <path d={`M${cxLeft - 5.5} ${cy} Q${cxLeft} ${cy + 4.5} ${cxLeft + 5.5} ${cy}`} />
+        <path d={`M${cxRight - 5.5} ${cy} Q${cxRight} ${cy + 4.5} ${cxRight + 5.5} ${cy}`} />
       </g>
     )
   }
-  const alert = state === 'alert'
-  const rx = (alert ? 5.4 : 4.2) * scale
-  const ry = (alert ? 7.4 : 6.2) * scale
-  const lookUp = state === 'counting' ? -1.5 : 0
+
+  const isCounting = state === 'counting'
+  const isAlert = state === 'alert'
+  const isRedirect = nudgeKind === 'redirect'
+  const isSlowBlink = nudgeKind === 'blink'
+
+  const rx = (isAlert ? 5 : 4.2) * scale
+  const ry = (isAlert ? 6.4 : 5.4) * scale
+  // Model 20-20-20 behavior: eyes look up & off-center when counting or reminding to look away
+  const gazeX = isCounting || isRedirect ? 1.8 : 0
+  const gazeY = isCounting || isRedirect ? -2.4 : isAlert ? -1.1 : 0
+  const eyeClass = isSlowBlink ? 'slow-blink-eye' : blink ? 'blink-eye' : undefined
+
   return (
-    <g className={blink ? 'blink-eye' : undefined} fill={color}>
-      <ellipse cx={cxLeft} cy={cy + lookUp} rx={rx} ry={ry} />
-      <ellipse cx={cxRight} cy={cy + lookUp} rx={rx} ry={ry} />
-      <circle cx={cxLeft + 1.5} cy={cy + lookUp - 2} r={1.4} fill="#fff" opacity={0.85} />
-      <circle cx={cxRight + 1.5} cy={cy + lookUp - 2} r={1.4} fill="#fff" opacity={0.85} />
+    <g className={eyeClass}>
+      <ellipse cx={cxLeft} cy={cy} rx={rx} ry={ry} fill="#ffffff" opacity={isCounting || isRedirect ? 0.92 : 0} />
+      <ellipse cx={cxRight} cy={cy} rx={rx} ry={ry} fill="#ffffff" opacity={isCounting || isRedirect ? 0.92 : 0} />
+      <ellipse
+        cx={cxLeft + gazeX * 0.55}
+        cy={cy + gazeY * 0.55}
+        rx={rx * (isCounting || isRedirect ? 0.72 : 1)}
+        ry={ry * (isCounting || isRedirect ? 0.72 : 1)}
+        fill={color}
+      />
+      <ellipse
+        cx={cxRight + gazeX * 0.55}
+        cy={cy + gazeY * 0.55}
+        rx={rx * (isCounting || isRedirect ? 0.72 : 1)}
+        ry={ry * (isCounting || isRedirect ? 0.72 : 1)}
+        fill={color}
+      />
+      <circle cx={cxLeft + gazeX * 0.65 + 1.3} cy={cy + gazeY * 0.65 - 1.7} r={1.35 * scale} fill="#ffffff" opacity={0.9} />
+      <circle cx={cxRight + gazeX * 0.65 + 1.3} cy={cy + gazeY * 0.65 - 1.7} r={1.35 * scale} fill="#ffffff" opacity={0.9} />
     </g>
   )
 }
 
 function Zzz(): JSX.Element {
   return (
-    <g className="zzz" fill="#8aa4ff" fontFamily="system-ui, sans-serif" fontWeight={700}>
-      <text x="90" y="34" fontSize="13">z</text>
-      <text x="98" y="24" fontSize="10">z</text>
-      <text x="104" y="16" fontSize="8">z</text>
+    <g className="zzz" fill="#7c93b8" fontFamily="system-ui, sans-serif" fontWeight={700}>
+      <text x="90" y="34" fontSize="12">z</text>
+      <text x="98" y="25" fontSize="9.5">z</text>
+      <text x="104" y="18" fontSize="7.5">z</text>
     </g>
   )
 }
 
-function Cat({ state }: { state: AvatarState }): JSX.Element {
-  const grad = useGradientId()
+function HorizonCue(): JSX.Element {
+  return (
+    <g className="horizon-cue" fill="none" stroke="#2d6a56" strokeWidth="1.8" strokeLinecap="round">
+      <path d="M97 22 L103 16 M103 16 H98.5 M103 16 V20.5" />
+    </g>
+  )
+}
+
+function Cat({ state, nudgeKind }: { state: AvatarState; nudgeKind?: 'blink' | 'redirect' | null }): JSX.Element {
+  const uid = useId().replace(/:/g, '')
+  const bodyGrad = `${uid}-cat-body`
+  const headGrad = `${uid}-cat-head`
+  const tailClass = state === 'happy' ? 'pet-tail-wag' : 'pet-tail-sway'
+
   return (
     <>
       <defs>
-        <linearGradient id={grad} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor="#ffe3c2" />
-          <stop offset="100%" stopColor="#f6c58e" />
+        <linearGradient id={headGrad} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="#fde6c8" />
+          <stop offset="100%" stopColor="#f2be85" />
+        </linearGradient>
+        <linearGradient id={bodyGrad} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="#f5c994" />
+          <stop offset="100%" stopColor="#e5a765" />
         </linearGradient>
       </defs>
-      <path d="M23 40 L30 10 L51 27 Z" fill="#f6c58e" />
-      <path d="M97 40 L90 10 L69 27 Z" fill="#f6c58e" />
-      <path d="M31 34 L34 20 L44 29 Z" fill="#ffb3b8" />
-      <path d="M89 34 L86 20 L76 29 Z" fill="#ffb3b8" />
-      <ellipse cx="60" cy="62" rx="42" ry="36" fill={`url(#${grad})`} />
-      <ellipse cx="60" cy="74" rx="24" ry="17" fill="#fff1de" opacity="0.75" />
-      <path d="M42 32 q4 8 8 1" stroke="#e0a76c" strokeWidth="3" fill="none" strokeLinecap="round" />
-      <path d="M64 30 q5 8 9 0" stroke="#e0a76c" strokeWidth="3" fill="none" strokeLinecap="round" />
-      <path d="M78 36 q4 7 8 1" stroke="#e0a76c" strokeWidth="3" fill="none" strokeLinecap="round" />
-      <Eyes state={state} />
-      <ellipse cx="35" cy="70" rx="6" ry="3.4" fill="#ffb3b8" opacity="0.6" />
-      <ellipse cx="85" cy="70" rx="6" ry="3.4" fill="#ffb3b8" opacity="0.6" />
-      <path d="M57 67 L63 67 L60 71 Z" fill="#e2737c" />
+
+      {/* Curving tail */}
+      <path
+        d="M84 96 C104 95 109 78 100 68"
+        stroke="#e8ab6a"
+        strokeWidth="8"
+        strokeLinecap="round"
+        fill="none"
+        className={tailClass}
+      />
+
+      {/* Sitting body */}
+      <ellipse cx="60" cy="89" rx="26" ry="20" fill={`url(#${bodyGrad})`} />
+      <ellipse cx="60" cy="91" rx="14" ry="13" fill="#fff4e6" opacity="0.85" />
+
+      {/* Ears */}
+      <path d="M26 42 L31 15 L50 30 Z" fill="#f0b77b" stroke="#e09f5c" strokeWidth="1.2" strokeLinejoin="round" />
+      <path d="M94 42 L89 15 L70 30 Z" fill="#f0b77b" stroke="#e09f5c" strokeWidth="1.2" strokeLinejoin="round" />
+      <path d="M32 37 L34.5 23 L45 31.5 Z" fill="#f7b2b7" />
+      <path d="M88 37 L85.5 23 L75 31.5 Z" fill="#f7b2b7" />
+
+      {/* Head */}
+      <ellipse cx="60" cy="54" rx="34" ry="29" fill={`url(#${headGrad})`} />
+      <ellipse cx="60" cy="64" rx="19" ry="13" fill="#fff4e6" opacity="0.8" />
+
+      {/* Forehead tabby stripes */}
+      <path d="M53 29 V35 M60 28 V36 M67 29 V35" stroke="#d99552" strokeWidth="2.4" strokeLinecap="round" />
+
+      <Eyes state={state} nudgeKind={nudgeKind} cxLeft={47} cxRight={73} cy={52} />
+
+      {/* Blush */}
+      <ellipse cx="37" cy="61" rx="5" ry="2.8" fill="#f6a6ad" opacity="0.55" />
+      <ellipse cx="83" cy="61" rx="5" ry="2.8" fill="#f6a6ad" opacity="0.55" />
+
+      {/* Nose & mouth */}
+      <path d="M57.2 59 L62.8 59 L60 62.6 Z" fill="#df6e78" />
       {state === 'happy' ? (
-        <>
-          <path d="M52 73 Q60 84 68 73 Q60 88 52 73 Z" fill="#a33a46" />
-          <path d="M56 80 Q60 85 64 80 Q60 78 56 80 Z" fill="#ff8d9b" />
-        </>
+        <path d="M53 64.5 Q60 73 67 64.5" stroke="#85563f" strokeWidth="2.2" fill="#f796a0" strokeLinecap="round" />
       ) : (
-        <>
-          <path d="M52 72 Q55 76 58 72" stroke="#8a5a44" strokeWidth="2" fill="none" strokeLinecap="round" />
-          <path d="M62 72 Q65 76 68 72" stroke="#8a5a44" strokeWidth="2" fill="none" strokeLinecap="round" />
-        </>
+        <g stroke="#85563f" strokeWidth="1.9" fill="none" strokeLinecap="round">
+          <path d="M54 64.5 Q57 67.5 60 64" />
+          <path d="M60 64 Q63 67.5 66 64.5" />
+        </g>
       )}
-      <g stroke="#f2dcbf" strokeWidth="1.6" strokeLinecap="round">
-        <path d="M20 63 L8 60" />
-        <path d="M20 69 L9 71" />
-        <path d="M100 63 L112 60" />
-        <path d="M100 69 L111 71" />
+
+      {/* Whiskers */}
+      <g stroke="#d8a26a" strokeWidth="1.4" strokeLinecap="round" opacity="0.85">
+        <path d="M27 56 L15 53 M27 61 L15 62" />
+        <path d="M93 56 L105 53 M93 61 L105 62" />
       </g>
+
+      {/* Paws */}
+      <ellipse cx="47" cy="105" rx="8" ry="5" fill="#fde9d0" />
+      <ellipse cx="73" cy="105" rx="8" ry="5" fill="#fde9d0" />
+
       {state === 'alert' ? (
-        <g fill="#f6d365">
-          <path d="M18 22 l2.5 6 6 2.5 -6 2.5 -2.5 6 -2.5-6 -6-2.5 6-2.5z" opacity="0.9" />
-          <path d="M103 14 l2 5 5 2 -5 2 -2 5 -2-5 -5-2 5-2z" opacity="0.7" />
+        <g fill="#d97706">
+          <circle cx="21" cy="24" r="2.2" />
+          <path d="M21 15 V20" stroke="#d97706" strokeWidth="2.2" strokeLinecap="round" />
         </g>
       ) : null}
+      {state === 'counting' || nudgeKind === 'redirect' ? <HorizonCue /> : null}
       {state === 'sleeping' ? <Zzz /> : null}
     </>
   )
 }
 
-function Dog({ state }: { state: AvatarState }): JSX.Element {
-  const grad = useGradientId()
+function Dog({ state, nudgeKind }: { state: AvatarState; nudgeKind?: 'blink' | 'redirect' | null }): JSX.Element {
+  const uid = useId().replace(/:/g, '')
+  const headGrad = `${uid}-dog-head`
+  const bodyGrad = `${uid}-dog-body`
+  const tailClass = state === 'happy' ? 'pet-tail-wag' : 'pet-tail-sway'
+
   return (
     <>
       <defs>
-        <linearGradient id={grad} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor="#e6b985" />
-          <stop offset="100%" stopColor="#cf9459" />
+        <linearGradient id={headGrad} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="#ecc28f" />
+          <stop offset="100%" stopColor="#d4985a" />
+        </linearGradient>
+        <linearGradient id={bodyGrad} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="#dfa469" />
+          <stop offset="100%" stopColor="#c58547" />
         </linearGradient>
       </defs>
-      <ellipse cx="22" cy="62" rx="13" ry="24" fill="#a9663a" transform="rotate(12 22 62)" />
-      <ellipse cx="98" cy="62" rx="13" ry="24" fill="#a9663a" transform="rotate(-12 98 62)" />
-      <ellipse cx="60" cy="58" rx="38" ry="36" fill={`url(#${grad})`} />
-      <ellipse cx="60" cy="72" rx="25" ry="19" fill="#f7e2c8" />
-      <path d="M44 30 q5 -8 10 0" stroke="#b97a45" strokeWidth="4" fill="none" strokeLinecap="round" />
-      <path d="M76 30 q5 -8 10 0" stroke="#b97a45" strokeWidth="4" fill="none" strokeLinecap="round" />
-      <Eyes state={state} cy={55} blink />
-      <ellipse cx="60" cy="68" rx="7" ry="5.5" fill="#3a2a24" />
-      <ellipse cx="58" cy="66.5" rx="2" ry="1.4" fill="#fff" opacity="0.55" />
+
+      {/* Tail */}
+      <path
+        d="M84 94 C99 90 104 78 98 69"
+        stroke="#c58547"
+        strokeWidth="7.5"
+        strokeLinecap="round"
+        fill="none"
+        className={tailClass}
+      />
+
+      {/* Body + Collar */}
+      <ellipse cx="60" cy="89" rx="25" ry="20" fill={`url(#${bodyGrad})`} />
+      <ellipse cx="60" cy="91" rx="14" ry="13" fill="#f9e9d2" opacity="0.9" />
+      <path d="M40 77 Q60 83 80 77" stroke="#2d6a56" strokeWidth="5.5" strokeLinecap="round" fill="none" />
+      <circle cx="60" cy="83.5" r="3.6" fill="#eab308" />
+
+      {/* Floppy ears */}
+      <ellipse
+        cx="26"
+        cy={state === 'alert' ? 49 : 54}
+        rx="10"
+        ry="19"
+        fill="#a36034"
+        transform={`rotate(${state === 'alert' ? 22 : 12} 26 54)`}
+      />
+      <ellipse
+        cx="94"
+        cy={state === 'alert' ? 49 : 54}
+        rx="10"
+        ry="19"
+        fill="#a36034"
+        transform={`rotate(${state === 'alert' ? -22 : -12} 94 54)`}
+      />
+
+      {/* Head & muzzle */}
+      <ellipse cx="60" cy="52" rx="32" ry="28" fill={`url(#${headGrad})`} />
+      <ellipse cx="60" cy="61" rx="20" ry="14" fill="#f9e9d2" />
+
+      {/* Expressive eyebrows */}
+      <path d="M42 40 Q47 37 52 40" stroke="#9e6032" strokeWidth="2.4" strokeLinecap="round" fill="none" />
+      <path d="M68 40 Q73 37 78 40" stroke="#9e6032" strokeWidth="2.4" strokeLinecap="round" fill="none" />
+
+      <Eyes state={state} nudgeKind={nudgeKind} cxLeft={47} cxRight={73} cy={50} />
+
+      {/* Nose & happy tongue */}
+      <ellipse cx="60" cy="59" rx="6" ry="4.4" fill="#32231d" />
+      <ellipse cx="58.2" cy="57.6" rx="1.8" ry="1.1" fill="#ffffff" opacity="0.55" />
       {state === 'happy' ? (
         <>
-          <path d="M50 76 Q60 90 70 76 Z" fill="#7c3f3f" />
-          <path d="M55 79 Q60 86 65 79 Q60 76 55 79 Z" fill="#ff8d9b" />
+          <path d="M53 65 Q60 72 67 65" stroke="#47332b" strokeWidth="2" fill="none" strokeLinecap="round" />
+          <path d="M56.5 67.5 Q60 76 63.5 67.5 Z" fill="#f48b94" />
         </>
       ) : (
-        <>
-          <path d="M60 73 L60 77" stroke="#3a2a24" strokeWidth="2" strokeLinecap="round" />
-          <path d="M54 78 Q57 81 60 77" stroke="#3a2a24" strokeWidth="2" fill="none" strokeLinecap="round" />
-          <path d="M66 78 Q63 81 60 77" stroke="#3a2a24" strokeWidth="2" fill="none" strokeLinecap="round" />
-        </>
+        <g stroke="#47332b" strokeWidth="1.9" fill="none" strokeLinecap="round">
+          <path d="M60 63.5 V66.5" />
+          <path d="M54.5 66.5 Q57.2 69 60 66.5 Q62.8 69 65.5 66.5" />
+        </g>
       )}
-      {state === 'alert' ? (
-        <path d="M40 40 q10 -6 16 1" stroke="#8a5a30" strokeWidth="3" fill="none" strokeLinecap="round" />
-      ) : null}
+
+      {/* Paws */}
+      <ellipse cx="47" cy="105" rx="8" ry="5" fill="#f9e9d2" />
+      <ellipse cx="73" cy="105" rx="8" ry="5" fill="#f9e9d2" />
+
+      {state === 'counting' || nudgeKind === 'redirect' ? <HorizonCue /> : null}
       {state === 'sleeping' ? <Zzz /> : null}
     </>
   )
 }
 
-function Blob({ state }: { state: AvatarState }): JSX.Element {
-  const grad = useGradientId()
+function Blob({ state, nudgeKind }: { state: AvatarState; nudgeKind?: 'blink' | 'redirect' | null }): JSX.Element {
+  const uid = useId().replace(/:/g, '')
+  const grad = `${uid}-blob`
+
   return (
     <>
       <defs>
-        <linearGradient id={grad} x1="0.1" y1="0" x2="0.9" y2="1">
-          <stop offset="0%" stopColor="#6ee7d8" />
-          <stop offset="100%" stopColor="#2bb6a8" />
+        <linearGradient id={grad} x1="0.15" y1="0" x2="0.85" y2="1">
+          <stop offset="0%" stopColor="#7ad9c3" />
+          <stop offset="100%" stopColor="#2e8f7b" />
         </linearGradient>
       </defs>
+
+      {/* Little sprout */}
+      <g className={state === 'happy' || state === 'counting' ? 'pet-sprout-bob' : undefined}>
+        <path d="M60 28 Q60 17 65 13" stroke="#2d6a56" strokeWidth="2.6" strokeLinecap="round" fill="none" />
+        <ellipse cx="69" cy="14" rx="6.5" ry="3.8" fill="#52b788" transform="rotate(-22 69 14)" />
+        <ellipse cx="55" cy="16" rx="5.2" ry="3.2" fill="#74c69d" transform="rotate(24 55 16)" />
+      </g>
+
+      {/* Squishy droplet body */}
       <path
-        d="M60 14 C94 14 108 42 106 66 C104 94 84 106 60 106 C36 106 16 94 14 66 C12 42 26 14 60 14 Z"
+        d="M60 26 C90 26 102 52 100 76 C98 98 81 107 60 107 C39 107 22 98 20 76 C18 52 30 26 60 26 Z"
         fill={`url(#${grad})`}
       />
-      <ellipse cx="42" cy="36" rx="12" ry="8" fill="#fff" opacity="0.22" transform="rotate(-24 42 36)" />
-      <Eyes state={state} color="#0b3d3a" cxLeft={44} cxRight={76} cy={61} scale={1.15} />
-      <ellipse cx="34" cy="72" rx="6" ry="3" fill="#ff9fb2" opacity="0.45" />
-      <ellipse cx="86" cy="72" rx="6" ry="3" fill="#ff9fb2" opacity="0.45" />
+
+      {/* Specular sheen */}
+      <ellipse cx="41" cy="45" rx="9" ry="5.5" fill="#ffffff" opacity="0.26" transform="rotate(-26 41 45)" />
+
+      <Eyes state={state} nudgeKind={nudgeKind} color="#123830" cxLeft={46} cxRight={74} cy={64} scale={1.1} />
+
+      {/* Cheeks */}
+      <ellipse cx="35" cy="74" rx="5.5" ry="3" fill="#f79fad" opacity="0.45" />
+      <ellipse cx="85" cy="74" rx="5.5" ry="3" fill="#f79fad" opacity="0.45" />
+
       {state === 'happy' ? (
-        <path d="M49 76 Q60 92 71 76 Q60 82 49 76 Z" fill="#0b3d3a" />
+        <path d="M51 77 Q60 88 69 77 Q60 81 51 77 Z" fill="#123830" />
       ) : state === 'alert' ? (
-        <ellipse cx="60" cy="79" rx="5" ry="6" fill="#0b3d3a" />
+        <ellipse cx="60" cy="80" rx="4.2" ry="5" fill="#123830" />
       ) : (
-        <path d="M53 77 Q60 83 67 77" stroke="#0b3d3a" strokeWidth="2.6" fill="none" strokeLinecap="round" />
+        <path d="M53.5 78 Q60 83 66.5 78" stroke="#123830" strokeWidth="2.4" fill="none" strokeLinecap="round" />
       )}
-      {state === 'alert' ? (
-        <g stroke="#b6fff4" strokeWidth="3" strokeLinecap="round">
-          <path d="M24 34 L18 27" />
-          <path d="M96 34 L102 27" />
-        </g>
-      ) : null}
+
+      {state === 'counting' || nudgeKind === 'redirect' ? <HorizonCue /> : null}
       {state === 'sleeping' ? <Zzz /> : null}
     </>
   )
 }
 
-function Robot({ state }: { state: AvatarState }): JSX.Element {
-  const grad = useGradientId()
+function Robot({ state, nudgeKind }: { state: AvatarState; nudgeKind?: 'blink' | 'redirect' | null }): JSX.Element {
+  const uid = useId().replace(/:/g, '')
+  const shellGrad = `${uid}-bot-shell`
+  const accent = state === 'alert' || nudgeKind === 'redirect' ? '#e59a3c' : '#58d5b3'
+
   return (
     <>
       <defs>
-        <linearGradient id={grad} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor="#dbe6f3" />
-          <stop offset="100%" stopColor="#a9bdd4" />
+        <linearGradient id={shellGrad} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="#edf1f5" />
+          <stop offset="100%" stopColor="#cbd5e1" />
         </linearGradient>
       </defs>
-      <path d="M60 14 L60 24" stroke="#7d93ad" strokeWidth="3.5" strokeLinecap="round" />
-      <circle cx="60" cy="11" r="5" fill={state === 'alert' ? '#ffcf5c' : '#79e3c7'}>
-        {state === 'alert' ? <animate attributeName="r" values="5;6.4;5" dur="0.8s" repeatCount="indefinite" /> : null}
+
+      {/* Antenna */}
+      <path d="M60 15 V26" stroke="#8596a8" strokeWidth="3.2" strokeLinecap="round" />
+      <circle cx="60" cy="12" r="4.8" fill={accent}>
+        {state === 'alert' ? <animate attributeName="r" values="4.6;6.2;4.6" dur="0.9s" repeatCount="indefinite" /> : null}
       </circle>
-      <rect x="19" y="25" width="82" height="74" rx="20" fill={`url(#${grad})`} />
-      <rect x="27" y="35" width="66" height="44" rx="12" fill="#102033" />
-      <rect x="32" y="40" width="17" height="7" rx="3.5" fill="#fff" opacity="0.08" />
-      <g>
-        <Eyes state={state} color="#79e3c7" cxLeft={48} cxRight={72} cy={57} scale={0.85} blink={false} />
-      </g>
+
+      {/* Ear caps */}
+      <rect x="17" y="45" width="7" height="20" rx="3.5" fill="#94a3b8" />
+      <rect x="96" y="45" width="7" height="20" rx="3.5" fill="#94a3b8" />
+
+      {/* Head */}
+      <rect x="23" y="26" width="74" height="58" rx="18" fill={`url(#${shellGrad})`} stroke="#b8c4d2" strokeWidth="1.2" />
+
+      {/* Visor */}
+      <rect x="30" y="34" width="60" height="39" rx="11" fill="#172330" />
+      <rect x="35" y="38" width="16" height="4.5" rx="2.2" fill="#ffffff" opacity="0.1" />
+
+      <Eyes state={state} nudgeKind={nudgeKind} color={accent} cxLeft={48} cxRight={72} cy={52} scale={0.9} blink />
+
       {state === 'happy' ? (
-        <path d="M52 70 Q60 78 68 70" stroke="#79e3c7" strokeWidth="2.6" fill="none" strokeLinecap="round" />
+        <path d="M53 63 Q60 69 67 63" stroke={accent} strokeWidth="2.3" fill="none" strokeLinecap="round" />
       ) : state === 'alert' ? (
-        <rect x="55" y="68" width="10" height="7" rx="2" fill="#ffcf5c" />
+        <rect x="56" y="61" width="8" height="4.5" rx="2" fill={accent} />
       ) : (
-        <path d="M54 69 H66" stroke="#79e3c7" strokeWidth="2.4" strokeLinecap="round" />
+        <path d="M54 64 H66" stroke={accent} strokeWidth="2.2" strokeLinecap="round" />
       )}
-      <rect x="42" y="84" width="36" height="5" rx="2.5" fill="#7d93ad" opacity="0.5" />
-      <circle cx="30" cy="85" r="3" fill="#7d93ad" />
-      <circle cx="90" cy="85" r="3" fill="#7d93ad" />
-      {state === 'alert' ? (
-        <g fill="#ffcf5c">
-          <path d="M13 20 l2 5 5 2 -5 2 -2 5 -2-5 -5-2 5-2z" />
-          <path d="M104 20 l2 5 5 2 -5 2 -2 5 -2-5 -5-2 5-2z" />
-        </g>
-      ) : null}
+
+      {/* Compact torso + power core */}
+      <rect x="37" y="84" width="46" height="22" rx="9" fill={`url(#${shellGrad})`} stroke="#b8c4d2" strokeWidth="1.2" />
+      <circle cx="60" cy="95" r="4.2" fill={accent} opacity="0.88" />
+      <rect x="44" y="93.5" width="7" height="3" rx="1.5" fill="#94a3b8" />
+      <rect x="69" y="93.5" width="7" height="3" rx="1.5" fill="#94a3b8" />
+
+      {state === 'counting' || nudgeKind === 'redirect' ? <HorizonCue /> : null}
       {state === 'sleeping' ? <Zzz /> : null}
     </>
   )
 }
 
-export function BuiltinAvatar({ id, state, className }: Props): JSX.Element {
+export function BuiltinAvatar({ id, state, className, nudgeKind = null }: Props): JSX.Element {
   const art =
-    id === 'dog' ? <Dog state={state} /> : id === 'blob' ? <Blob state={state} /> : id === 'robot' ? <Robot state={state} /> : <Cat state={state} />
+    id === 'dog' ? (
+      <Dog state={state} nudgeKind={nudgeKind} />
+    ) : id === 'blob' ? (
+      <Blob state={state} nudgeKind={nudgeKind} />
+    ) : id === 'robot' ? (
+      <Robot state={state} nudgeKind={nudgeKind} />
+    ) : (
+      <Cat state={state} nudgeKind={nudgeKind} />
+    )
   return (
     <svg
       viewBox="0 0 120 120"
