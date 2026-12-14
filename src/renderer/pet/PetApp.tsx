@@ -11,7 +11,8 @@ import type {
 } from '@shared/types'
 import { BuiltinAvatar } from '@renderer/shared/BuiltinAvatar'
 import { useChime } from '@renderer/shared/audio'
-import { DEFAULT_REDIRECT_MESSAGES } from '@shared/defaults'
+import { DEFAULT_BLINK_MESSAGES, DEFAULT_REDIRECT_MESSAGES } from '@shared/defaults'
+import { IconEye, IconPause, IconPlay, IconSettings, IconSkip, IconSnooze, IconVolume } from '@renderer/shared/Icons'
 
 interface Bubble {
   group: MessageGroup
@@ -20,7 +21,7 @@ interface Bubble {
   key: number
 }
 
-const RING_RADIUS = 70
+const RING_RADIUS = 58
 const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS
 
 function visualState(phase: Phase): AvatarState {
@@ -129,12 +130,13 @@ export function PetApp(): JSX.Element | null {
   const showBubble = (group: MessageGroup, durationMs: number, restoreCounting = false): void => {
     const pack = avatarRef.current
     if (!pack) return
-    // Packs made before the redirect group (rare) fall back to the share pool.
     const pool = pack.messages[group]?.length
       ? pack.messages[group]
       : group === 'redirect'
         ? DEFAULT_REDIRECT_MESSAGES
-        : []
+        : group === 'blink'
+          ? DEFAULT_BLINK_MESSAGES
+          : []
     const raw = pick(pool)
     if (!raw) return
     if (bubbleTimer.current) {
@@ -150,19 +152,19 @@ export function PetApp(): JSX.Element | null {
         bubbleRef.current = null
         setBubble(null)
         bubbleTimer.current = null
-        // A transient bubble over a running countdown hands the sticky
-        // countdown bubble back, so the seconds stay visible.
         if (restoreCounting && stateRef.current?.phase === 'BREAK_COUNTDOWN') showBubble('counting', 0)
       }, durationMs)
     }
   }
 
-  // Vision break events: the countdown is frozen/nagged while the user keeps
-  // looking at the screen, and the pet is the voice of both. Holding shows a
-  // sticky redirect bubble (with frozen digits); nudging refreshes it with a
-  // short sound; releasing hands the counting bubble back.
   useEffect(() => {
     return window.api.onNudge((event: PetNudgeEvent) => {
+      if (event.kind === 'blink') {
+        if (stateRef.current?.phase === 'WORKING' && !bubbleRef.current) {
+          showBubble('blink', 4500)
+        }
+        return
+      }
       if (event.kind === 'release') {
         if (bubbleRef.current?.group === 'redirect') clearBubble()
         if (stateRef.current?.phase === 'BREAK_COUNTDOWN') showBubble('counting', 0)
@@ -173,8 +175,6 @@ export function PetApp(): JSX.Element | null {
         showBubble('redirect', 0)
         return
       }
-      // kind === 'nudge': refresh the held bubble, or drop a transient nag
-      // (transient only happens when holding is switched off).
       showBubble('redirect', bubbleRef.current?.group === 'redirect' ? 0 : 5000, true)
     })
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -187,7 +187,7 @@ export function PetApp(): JSX.Element | null {
     if (state.phase === 'WORKING') {
       window.setTimeout(() => {
         const current = stateRef.current
-        if (current?.phase === 'WORKING' && !bubbleRef.current) showBubble('idle', 5000)
+        if (current?.phase === 'WORKING' && !bubbleRef.current) showBubble('idle', 4200)
       }, 2200)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -201,11 +201,11 @@ export function PetApp(): JSX.Element | null {
 
     if (state.phase === 'ALERT') showBubble('alert', 9000)
     else if (state.phase === 'BREAK_COUNTDOWN') showBubble('counting', 0)
-    else if (state.phase === 'HAPPY') showBubble('happy', 7000)
-    else if (state.phase === 'SNOOZED') showBubble('snooze', 7000)
-    else if (state.phase === 'PAUSED') showBubble('idle', 4500)
+    else if (state.phase === 'HAPPY') showBubble('happy', 6000)
+    else if (state.phase === 'SNOOZED') showBubble('snooze', 5000)
+    else if (state.phase === 'PAUSED') showBubble('idle', 4000)
     else if (state.phase === 'WORKING' && previous && previous !== 'BREAK_COUNTDOWN') {
-      showBubble('idle', 4000)
+      showBubble('idle', 3500)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state?.phase, avatar?.id])
@@ -214,8 +214,8 @@ export function PetApp(): JSX.Element | null {
     if (!avatar) return
     const id = window.setInterval(() => {
       const current = stateRef.current
-      if (current?.phase === 'WORKING' && !bubbleRef.current) showBubble('idle', 5000)
-    }, 150_000)
+      if (current?.phase === 'WORKING' && !bubbleRef.current) showBubble('idle', 4500)
+    }, 180_000)
     return () => window.clearInterval(id)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [avatar?.id])
@@ -253,11 +253,10 @@ export function PetApp(): JSX.Element | null {
       case 'BREAK_COUNTDOWN':
         return remainingMs / Math.max(1, state.breakMs)
       case 'HAPPY':
-        return 1
       case 'ALERT':
         return 1
       case 'SNOOZED':
-        return remainingMs / Math.max(1, 300000)
+        return remainingMs / Math.max(1, 300_000)
       default:
         return 0
     }
@@ -266,7 +265,7 @@ export function PetApp(): JSX.Element | null {
   const phase = state?.phase ?? 'WORKING'
   const avatarState = visualState(phase)
   const nudging = bubble?.group === 'redirect'
-  const motion = nudging ? 'shake' : avatar?.motion[avatarState] ?? 'breathe'
+  const motion = nudging ? 'tilt' : avatar?.motion[avatarState] ?? 'breathe'
   const streamImage = avatar && !avatar.builtin ? avatar.states[avatarState] ?? avatar.fallback : null
 
   const resolve = (raw: string): string =>
@@ -322,6 +321,10 @@ export function PetApp(): JSX.Element | null {
     return <div className="pet-loading" />
   }
 
+  const corner = settings?.corner ?? 'bottom-right'
+  const horizontal = corner === 'top-left' || corner === 'bottom-left' ? 'left' : 'right'
+  const vertical = corner === 'top-left' || corner === 'top-right' ? 'top' : 'bottom'
+
   const bubbleText = bubble ? resolve(bubble.raw) : ''
   const isCounting = phase === 'BREAK_COUNTDOWN'
   const showActions = hovered || dragging
@@ -330,13 +333,13 @@ export function PetApp(): JSX.Element | null {
   const skipAvailable = phase === 'ALERT' || phase === 'BREAK_COUNTDOWN' || phase === 'SNOOZED' || phase === 'PAUSED'
 
   return (
-    <div className={`pet-root phase-${phase.toLowerCase()}`}>
+    <div className={`pet-root phase-${phase.toLowerCase()} corner-${vertical} corner-${horizontal}`}>
       {bubble ? (
         <div key={bubble.key} className={`bubble bubble-${bubble.group} ${isCounting ? 'bubble-counting' : ''}`}>
           {isCounting ? (
             <div className="countdown">
               <span className="countdown-number">{secondsLeft}</span>
-              <span className="countdown-unit">seconds</span>
+              <span className="countdown-unit">sec</span>
             </div>
           ) : null}
           <p className="bubble-text">{bubbleText}</p>
@@ -351,32 +354,39 @@ export function PetApp(): JSX.Element | null {
       >
         <div className="actions" aria-hidden={!showActions}>
           {phase === 'ALERT' || phase === 'WORKING' || phase === 'SNOOZED' ? (
-            <button type="button" className="action primary" onClick={() => window.api.startBreak()} title="Start a 20 second eye break">
-              <span aria-hidden="true">👀</span> Start break
+            <button
+              type="button"
+              className="action primary"
+              onClick={() => window.api.startBreak()}
+              title="Start eye break"
+            >
+              <IconEye size={13} />
+              <span>Break</span>
             </button>
           ) : null}
           {phase === 'PAUSED' ? (
-            <button type="button" className="action primary" onClick={() => window.api.resume()}>
-              <span aria-hidden="true">▶</span> Resume
+            <button type="button" className="action primary" onClick={() => window.api.resume()} title="Resume timer">
+              <IconPlay size={13} />
+              <span>Resume</span>
             </button>
           ) : null}
           {phase === 'WORKING' ? (
-            <button type="button" className="action" onClick={() => window.api.pause()}>
-              <span aria-hidden="true">⏸</span> Pause
+            <button type="button" className="action" onClick={() => window.api.pause()} title="Pause timer">
+              <IconPause size={13} />
             </button>
           ) : null}
           {snoozeAvailable ? (
-            <button type="button" className="action" onClick={() => window.api.snooze()}>
-              <span aria-hidden="true">💤</span> Snooze 5m
+            <button type="button" className="action" onClick={() => window.api.snooze()} title="Snooze 5 min">
+              <IconSnooze size={13} />
             </button>
           ) : null}
           {skipAvailable ? (
-            <button type="button" className="action" onClick={() => window.api.skip()}>
-              <span aria-hidden="true">⏭</span> Skip
+            <button type="button" className="action" onClick={() => window.api.skip()} title="Skip break">
+              <IconSkip size={13} />
             </button>
           ) : null}
-          <button type="button" className="action" onClick={() => window.api.openSettings()}>
-            <span aria-hidden="true">⚙</span> Settings
+          <button type="button" className="action" onClick={() => window.api.openSettings()} title="Preferences">
+            <IconSettings size={13} />
           </button>
         </div>
 
@@ -387,14 +397,14 @@ export function PetApp(): JSX.Element | null {
           onPointerMove={onPointerMove}
           onPointerUp={endDrag}
           onPointerCancel={endDrag}
-          title="Drag to move · click for a break"
+          title="Click to start break · drag to move"
         >
-          <svg className={`progress-ring ring-${phase.toLowerCase()}`} viewBox="0 0 156 156" aria-hidden="true">
-            <circle className="ring-track" cx="78" cy="78" r={RING_RADIUS} />
+          <svg className={`progress-ring ring-${phase.toLowerCase()}`} viewBox="0 0 128 128" aria-hidden="true">
+            <circle className="ring-track" cx="64" cy="64" r={RING_RADIUS} />
             <circle
               className="ring-progress"
-              cx="78"
-              cy="78"
+              cx="64"
+              cy="64"
               r={RING_RADIUS}
               strokeDasharray={RING_CIRCUMFERENCE}
               strokeDashoffset={RING_CIRCUMFERENCE * (1 - Math.min(1, Math.max(0, ringProgress)))}
@@ -407,11 +417,13 @@ export function PetApp(): JSX.Element | null {
               <BuiltinAvatar id={avatar.id} state={avatarState} />
             )}
           </div>
-          {phase === 'HAPPY' ? <div className="praise" aria-hidden="true">✦ ✦</div> : null}
+          {settings && !settings.soundEnabled ? (
+            <div className="muted-badge" title="Sound muted">
+              <IconVolume size={11} muted />
+            </div>
+          ) : null}
         </div>
       </div>
-
-      {settings && !settings.soundEnabled ? <div className="muted-badge" title="Sound is off">🔇</div> : null}
     </div>
   )
 }
