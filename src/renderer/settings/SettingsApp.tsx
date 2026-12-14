@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, DragEvent as ReactDragEvent } from 'react'
 import type {
   AvatarPack,
+  AvatarState,
   Bootstrap,
   Corner,
   MessageGroup,
@@ -11,7 +12,7 @@ import type {
   VisionSettings,
   VisionState
 } from '@shared/types'
-import { MESSAGE_GROUPS } from '@shared/types'
+import { AVATAR_STATES, MESSAGE_GROUPS } from '@shared/types'
 import { BuiltinAvatar } from '@renderer/shared/BuiltinAvatar'
 import { playChime } from '@renderer/shared/audio'
 import {
@@ -29,6 +30,7 @@ import {
   IconVolume
 } from '@renderer/shared/Icons'
 import { CameraTab } from './CameraTab'
+import { Onboarding } from './Onboarding'
 import { drawShareCard } from './shareCard'
 
 type NavTab = 'timer' | 'pet' | 'camera' | 'stats'
@@ -43,6 +45,24 @@ const GROUP_LABELS: Record<MessageGroup, string> = {
   blink: 'Low blink'
 }
 
+const GROUP_WHEN: Record<MessageGroup, string> = {
+  alert: 'Shown when your work session ends.',
+  counting: 'Shown during the eye-rest countdown.',
+  happy: 'Shown right after you finish a break.',
+  snooze: 'Shown when you snooze a break for 5 minutes.',
+  idle: 'Occasional gentle check-in while working.',
+  redirect: 'Shown if the camera sees you still looking at the screen during a break.',
+  blink: 'Shown during work if your blink rate drops.'
+}
+
+const STATE_LABELS: Record<AvatarState, string> = {
+  idle: 'Idle',
+  alert: 'Break due',
+  counting: 'Looking away',
+  happy: 'Happy',
+  sleeping: 'Sleeping'
+}
+
 const PHASE_LABELS: Record<Phase, string> = {
   WORKING: 'Working',
   ALERT: 'Break due',
@@ -51,6 +71,12 @@ const PHASE_LABELS: Record<Phase, string> = {
   PAUSED: 'Paused',
   SNOOZED: 'Snoozed'
 }
+
+const PRESETS = [
+  { label: '20-20-20 Classic', workMinutes: 20, breakSeconds: 20 },
+  { label: 'Deep Focus (40m / 30s)', workMinutes: 40, breakSeconds: 30 },
+  { label: 'Gentle (15m / 20s)', workMinutes: 15, breakSeconds: 20 }
+]
 
 const CORNERS: { value: Corner; label: string }[] = [
   { value: 'top-left', label: 'Top left' },
@@ -66,9 +92,17 @@ function formatClock(ms: number): string {
   return `${minutes}:${`${seconds}`.padStart(2, '0')}`
 }
 
-function AvatarPreview({ pack }: { pack: AvatarPack }): JSX.Element {
-  if (pack.builtin) return <BuiltinAvatar id={pack.id} state="idle" />
-  const src = pack.states.idle ?? pack.fallback
+function AvatarPreview({
+  pack,
+  state = 'idle',
+  nudgeKind = null
+}: {
+  pack: AvatarPack
+  state?: AvatarState
+  nudgeKind?: 'blink' | 'redirect' | null
+}): JSX.Element {
+  if (pack.builtin) return <BuiltinAvatar id={pack.id} state={state} nudgeKind={nudgeKind} />
+  const src = pack.states[state] ?? pack.fallback
   if (!src) return <div className="avatar-placeholder">?</div>
   return <img src={src} alt={pack.name} draggable={false} />
 }
@@ -232,14 +266,15 @@ function MessageEditor({
   const initial = (overrides && overrides.length ? overrides : pack.messages[group] ?? []).join('\n')
   const [draft, setDraft] = useState(initial)
   const [savedAt, setSavedAt] = useState<string | null>(null)
+  const areaRef = useRef<HTMLTextAreaElement | null>(null)
 
   useEffect(() => {
     setDraft(initial)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pack.id, group])
 
-  const commit = (): void => {
-    const lines = draft
+  const commitText = (text: string): void => {
+    const lines = text
       .split('\n')
       .map((line) => line.trim())
       .filter(Boolean)
@@ -248,21 +283,49 @@ function MessageEditor({
     setSavedAt(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }))
   }
 
+  const insertToken = (token: string): void => {
+    const el = areaRef.current
+    if (!el) {
+      const next = `${draft}${draft && !draft.endsWith(' ') ? ' ' : ''}${token}`
+      setDraft(next)
+      commitText(next)
+      return
+    }
+    const start = el.selectionStart ?? draft.length
+    const end = el.selectionEnd ?? draft.length
+    const next = draft.slice(0, start) + token + draft.slice(end)
+    setDraft(next)
+    commitText(next)
+    window.requestAnimationFrame(() => {
+      el.focus()
+      el.setSelectionRange(start + token.length, start + token.length)
+    })
+  }
+
   return (
     <div className="message-editor">
       <div className="message-meta">
-        <span>One line per message. Placeholders: {'{name}'}, {'{streak}'}, {'{seconds}'}.</span>
+        <span>{GROUP_WHEN[group]} One line per message.</span>
         {savedAt ? <span className="saved-note">Saved {savedAt}</span> : null}
       </div>
       <textarea
+        ref={areaRef}
         value={draft}
         spellCheck={false}
         rows={4}
         placeholder={`Messages for ${GROUP_LABELS[group]}`}
         onChange={(event) => setDraft(event.target.value)}
-        onBlur={commit}
+        onBlur={() => commitText(draft)}
       />
       <div className="message-footer">
+        <div className="token-bar">
+          <span>Insert:</span>
+          {['{name}', '{streak}', '{seconds}'].map((token) => (
+            <button key={token} type="button" className="token-chip" onClick={() => insertToken(token)}>
+              {token}
+            </button>
+          ))}
+        </div>
         <button
           type="button"
           className="btn-link"
@@ -290,6 +353,8 @@ export function SettingsApp(): JSX.Element {
   const [clock, setClock] = useState(() => Date.now())
   const [toast, setToast] = useState<{ kind: 'ok' | 'error'; message: string } | null>(null)
   const [group, setGroup] = useState<MessageGroup>('alert')
+  const [previewState, setPreviewState] = useState<AvatarState>('idle')
+  const [previewIndex, setPreviewIndex] = useState(0)
   const [dragging, setDragging] = useState(false)
   const [busy, setBusy] = useState<string | null>(null)
   const [visionStatus, setVisionStatus] = useState<VisionState | null>(null)
@@ -439,8 +504,38 @@ export function SettingsApp(): JSX.Element {
     return settings.messagesByAvatar[avatar.id]?.[group]
   }, [settings, avatar, group])
 
+  const previewLines = useMemo(() => {
+    if (!avatar) return ['Ready when you are.']
+    const pool = overrides?.length ? overrides : avatar.messages[group] ?? []
+    return pool.length ? pool : ['Ready when you are.']
+  }, [avatar, overrides, group])
+
+  const previewLine = useMemo(() => {
+    const raw = previewLines[previewIndex % previewLines.length] ?? previewLines[0]
+    return raw
+      .replace(/\{name\}/g, avatar?.name ?? 'Buddy')
+      .replace(/\{streak\}/g, String(state?.streak ?? 1))
+      .replace(/\{seconds\}/g, String(settings?.breakSeconds ?? 20))
+  }, [previewLines, previewIndex, avatar?.name, state?.streak, settings?.breakSeconds])
+
   if (!settings || !boot || !avatar) {
     return <div className="settings-loading">Loading BlinkBuddy...</div>
+  }
+
+  if (!settings.onboardingCompleted) {
+    return (
+      <Onboarding
+        settings={settings}
+        avatars={avatars}
+        onSave={save}
+        onRequestCamera={async () => {
+          await window.api.requestVisionPermission()
+        }}
+        onComplete={async () => {
+          await save({ onboardingCompleted: true })
+        }}
+      />
+    )
   }
 
   const isPaused = state?.phase === 'PAUSED'
@@ -463,7 +558,7 @@ export function SettingsApp(): JSX.Element {
       <aside className="sidebar">
         <div className="brand">
           <div className="brand-mark">
-            <BuiltinAvatar id={avatar.builtin ? avatar.id : 'cat'} state="idle" />
+            <AvatarPreview pack={avatar} state="idle" />
           </div>
           <div>
             <h1>BlinkBuddy</h1>
@@ -538,15 +633,31 @@ export function SettingsApp(): JSX.Element {
             <div className="panel-head">
               <div>
                 <h2>Timer &amp; Sound</h2>
-                <p>Set how often BlinkBuddy reminds you to look 20 feet away.</p>
+                <p>Choose a preset or fine-tune how often you rest your eyes.</p>
               </div>
               <button
                 type="button"
                 className="btn-secondary"
-                onClick={() => void save({ workMinutes: 20, breakSeconds: 20, autoStartBreak: true })}
+                onClick={() => void save({ onboardingCompleted: false })}
               >
-                Reset 20-20-20
+                Setup guide
               </button>
+            </div>
+
+            <div className="preset-row">
+              {PRESETS.map((p) => {
+                const active = settings.workMinutes === p.workMinutes && settings.breakSeconds === p.breakSeconds
+                return (
+                  <button
+                    key={p.label}
+                    type="button"
+                    className={`preset-chip ${active ? 'active' : ''}`}
+                    onClick={() => void save({ workMinutes: p.workMinutes, breakSeconds: p.breakSeconds })}
+                  >
+                    {p.label}
+                  </button>
+                )
+              })}
             </div>
 
             <div className="section-block">
@@ -618,7 +729,7 @@ export function SettingsApp(): JSX.Element {
             <div className="panel-head">
               <div>
                 <h2>Pet &amp; Messages</h2>
-                <p>Pick a companion or drop an image / avatar pack folder anywhere here.</p>
+                <p>Preview your companion’s expressions, customize its lines, or drop a custom image.</p>
               </div>
               <div className="head-actions">
                 <button type="button" className="btn-secondary" disabled={busy === 'add'} onClick={() => void addImage()}>
@@ -632,6 +743,42 @@ export function SettingsApp(): JSX.Element {
               </div>
             </div>
 
+            <div className="pet-stage-preview">
+              <div className="preview-stage-art">
+                <AvatarPreview
+                  pack={avatar}
+                  state={previewState}
+                  nudgeKind={group === 'blink' ? 'blink' : group === 'redirect' ? 'redirect' : null}
+                />
+              </div>
+              <div className="preview-stage-meta">
+                <div
+                  className="preview-bubble"
+                  role="button"
+                  tabIndex={0}
+                  title="Click to cycle message"
+                  onClick={() => setPreviewIndex((n) => n + 1)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') setPreviewIndex((n) => n + 1)
+                  }}
+                >
+                  {previewLine}
+                </div>
+                <div className="pill-tabs compact">
+                  {AVATAR_STATES.map((st) => (
+                    <button
+                      key={st}
+                      type="button"
+                      className={`pill-tab ${previewState === st ? 'active' : ''}`}
+                      onClick={() => setPreviewState(st)}
+                    >
+                      {STATE_LABELS[st]}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+
             <div className="section-block">
               <div className="avatar-grid">
                 {avatars.map((pack) => (
@@ -642,7 +789,7 @@ export function SettingsApp(): JSX.Element {
                     onClick={() => void save({ avatarId: pack.id })}
                   >
                     <div className="avatar-tile-art">
-                      <AvatarPreview pack={pack} />
+                      <AvatarPreview pack={pack} state="idle" />
                     </div>
                     <span className="avatar-tile-name">{pack.name}</span>
                     {!pack.builtin ? (
@@ -679,15 +826,16 @@ export function SettingsApp(): JSX.Element {
                   </button>
                 ) : null}
               </div>
-              <div className="corner-row">
-                {CORNERS.map((corner) => (
+              <div className="mini-screen compact">
+                {CORNERS.map((c) => (
                   <button
-                    key={corner.value}
+                    key={c.value}
                     type="button"
-                    className={`corner-btn ${settings.corner === corner.value && !settings.petPosition ? 'active' : ''}`}
-                    onClick={() => void save({ corner: corner.value, petPosition: null })}
+                    className={`mini-corner pos-${c.value} ${settings.corner === c.value && !settings.petPosition ? 'active' : ''}`}
+                    onClick={() => void save({ corner: c.value, petPosition: null })}
                   >
-                    {corner.label}
+                    <span className="mini-dot" />
+                    <span>{c.label}</span>
                   </button>
                 ))}
               </div>
@@ -705,7 +853,15 @@ export function SettingsApp(): JSX.Element {
                     role="tab"
                     aria-selected={group === item}
                     className={`pill-tab ${group === item ? 'active' : ''}`}
-                    onClick={() => setGroup(item)}
+                    onClick={() => {
+                      setGroup(item)
+                      setPreviewIndex(0)
+                      if (item === 'alert') setPreviewState('alert')
+                      else if (item === 'counting' || item === 'redirect') setPreviewState('counting')
+                      else if (item === 'happy') setPreviewState('happy')
+                      else if (item === 'snooze') setPreviewState('sleeping')
+                      else setPreviewState('idle')
+                    }}
                   >
                     {GROUP_LABELS[item]}
                   </button>

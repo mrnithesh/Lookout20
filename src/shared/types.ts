@@ -86,6 +86,7 @@ export interface Settings {
   petPosition: PetPosition | null
   stats: Stats
   vision: VisionSettings
+  onboardingCompleted: boolean
 }
 
 export interface VisionState {

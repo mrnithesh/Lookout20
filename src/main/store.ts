@@ -107,7 +107,11 @@ function sanitizeSettings(raw: unknown): Settings {
       lastBreakDate: typeof statsRaw.lastBreakDate === 'string' ? statsRaw.lastBreakDate : null,
       totalBreaks: clamp(Number(statsRaw.totalBreaks), 0, Number.MAX_SAFE_INTEGER, 0)
     },
-    vision
+    vision,
+    onboardingCompleted:
+      typeof value.onboardingCompleted === 'boolean'
+        ? value.onboardingCompleted
+        : Number(statsRaw.totalBreaks) > 0
   }
 }
 

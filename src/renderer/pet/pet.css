@@ -155,7 +155,7 @@ button {
   }
 }
 
-/* ---------------- Pet stage & controls ---------------- */
+/* ---------------- Pet stage & hover dock ---------------- */
 
 .control-zone {
   position: relative;
@@ -183,7 +183,7 @@ button {
   display: grid;
   place-items: center;
   transform-origin: center bottom;
-  filter: drop-shadow(0 6px 12px rgba(15, 23, 42, 0.2));
+  filter: drop-shadow(0 6px 12px rgba(15, 23, 42, 0.18));
 }
 
 .avatar-wrap[data-state='sleeping'] {
@@ -226,10 +226,7 @@ button {
   stroke: var(--amber);
 }
 
-.ring-break_countdown .ring-progress {
-  stroke: var(--pine);
-}
-
+.ring-break_countdown .ring-progress,
 .ring-happy .ring-progress {
   stroke: var(--pine);
 }
@@ -239,10 +236,37 @@ button {
   stroke: rgba(107, 107, 101, 0.4);
 }
 
-.actions {
+/* Flush invisible bridge around the pill bar so moving cursor from pet to buttons never drops hover */
+.actions-dock {
   position: absolute;
   top: 50%;
   transform: translateY(-50%);
+  padding: 10px 8px;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 140ms ease, visibility 0s linear 140ms;
+  z-index: 5;
+}
+
+.corner-right .actions-dock {
+  right: 100%;
+  padding-right: 6px;
+}
+
+.corner-left .actions-dock {
+  left: 100%;
+  padding-left: 6px;
+}
+
+.show-actions .actions-dock {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transition: opacity 140ms ease, visibility 0s;
+}
+
+.actions {
   display: flex;
   align-items: center;
   gap: 4px;
@@ -251,26 +275,6 @@ button {
   background: var(--surface);
   border: 1px solid var(--surface-border);
   box-shadow: var(--shadow);
-  opacity: 0;
-  visibility: hidden;
-  pointer-events: none;
-  transition: opacity 140ms ease, visibility 0s linear 140ms;
-  z-index: 4;
-}
-
-.corner-right .actions {
-  right: calc(100% + 6px);
-}
-
-.corner-left .actions {
-  left: calc(100% + 6px);
-}
-
-.show-actions .actions {
-  opacity: 1;
-  visibility: visible;
-  pointer-events: auto;
-  transition: opacity 140ms ease, visibility 0s;
 }
 
 .action {
@@ -293,7 +297,7 @@ button {
 }
 
 .action:hover {
-  background: rgba(24, 24, 27, 0.06);
+  background: rgba(24, 24, 27, 0.07);
 }
 
 .action.primary {

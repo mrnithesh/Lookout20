@@ -1352,7 +1352,10 @@ function runSmokeCheck(): void {
     }
     // Sim variants persist their settings tweaks into the disposable profile;
     // real-camera runs always restart from the on-by-default vision state.
-    store.update({ vision: { ...store.settings.vision, enabled: true, privacyAccepted: true } })
+    store.update({
+      onboardingCompleted: true,
+      vision: { ...store.settings.vision, enabled: true, privacyAccepted: true }
+    })
     ensureVisionRunning()
     createSettingsWindow()
     setTimeout(async () => {
@@ -1495,6 +1498,9 @@ async function init(): Promise<void> {
   registerIpc()
   ensureVisionRunning()
   startTicker()
+  if (!SMOKE && !settings.onboardingCompleted) {
+    createSettingsWindow()
+  }
   try {
     powerMonitor.on('on-battery' as any, () => {
       if (store.settings.vision.enabled && store.settings.vision.batterySave) {

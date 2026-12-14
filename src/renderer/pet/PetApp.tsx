@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
-import type { PointerEvent as ReactPointerEvent } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type { MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from 'react'
 import type {
   AvatarPack,
   AvatarState,
@@ -52,7 +52,12 @@ export function PetApp(): JSX.Element | null {
   const [clock, setClock] = useState(() => Date.now())
   const [bubble, setBubble] = useState<Bubble | null>(null)
   const [hovered, setHovered] = useState(false)
+  const [menuPinned, setMenuPinned] = useState(false)
   const [dragging, setDragging] = useState(false)
+  const [quadrant, setQuadrant] = useState<{ horizontal: 'left' | 'right'; vertical: 'top' | 'bottom' }>({
+    horizontal: 'right',
+    vertical: 'bottom'
+  })
 
   const receivedAt = useRef(Date.now())
   const settingsRef = useRef<Settings | null>(null)
@@ -60,6 +65,7 @@ export function PetApp(): JSX.Element | null {
   const stateRef = useRef<TimerSnapshot | null>(null)
   const bubbleRef = useRef<Bubble | null>(null)
   const bubbleTimer = useRef<number | null>(null)
+  const hoverTimer = useRef<number | null>(null)
   const prevPhase = useRef<Phase | null>(null)
   const firstBubble = useRef(false)
   const bubbleSeq = useRef(0)
@@ -67,9 +73,29 @@ export function PetApp(): JSX.Element | null {
 
   useChime(settingsRef)
 
+  const syncQuadrant = useCallback((s: Settings | null): void => {
+    if (s?.petPosition) {
+      const centerX = window.screenX + window.outerWidth / 2
+      const centerY = window.screenY + window.outerHeight / 2
+      const availW = window.screen.availWidth || 1280
+      const availH = window.screen.availHeight || 720
+      setQuadrant({
+        horizontal: centerX < availW / 2 ? 'left' : 'right',
+        vertical: centerY < availH / 2 ? 'top' : 'bottom'
+      })
+      return
+    }
+    const corner = s?.corner ?? 'bottom-right'
+    setQuadrant({
+      horizontal: corner === 'top-left' || corner === 'bottom-left' ? 'left' : 'right',
+      vertical: corner === 'top-left' || corner === 'top-right' ? 'top' : 'bottom'
+    })
+  }, [])
+
   useEffect(() => {
     settingsRef.current = settings
-  }, [settings])
+    syncQuadrant(settings)
+  }, [settings, syncQuadrant])
   useEffect(() => {
     avatarRef.current = avatar
   }, [avatar])
@@ -85,6 +111,7 @@ export function PetApp(): JSX.Element | null {
       avatarRef.current = data.avatar
       setSettings(data.settings)
       settingsRef.current = data.settings
+      syncQuadrant(data.settings)
       setState(data.state)
       stateRef.current = data.state
       receivedAt.current = Date.now()
@@ -108,7 +135,7 @@ export function PetApp(): JSX.Element | null {
       offSettings()
       offAvatar()
     }
-  }, [])
+  }, [syncQuadrant])
 
   useEffect(() => {
     const id = window.setInterval(() => setClock(Date.now()), 100)
@@ -220,6 +247,23 @@ export function PetApp(): JSX.Element | null {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [avatar?.id])
 
+  const enterControls = (): void => {
+    if (hoverTimer.current) {
+      window.clearTimeout(hoverTimer.current)
+      hoverTimer.current = null
+    }
+    setHovered(true)
+    window.api.setClickThrough(false)
+  }
+
+  const leaveControls = (): void => {
+    if (hoverTimer.current) window.clearTimeout(hoverTimer.current)
+    hoverTimer.current = window.setTimeout(() => {
+      hoverTimer.current = null
+      setHovered(false)
+    }, 240)
+  }
+
   useEffect(() => {
     let frame = 0
     let last: boolean | null = null
@@ -236,12 +280,17 @@ export function PetApp(): JSX.Element | null {
       })
     }
     window.addEventListener('mousemove', evaluate)
-    const leave = (): void => window.api.setClickThrough(true)
+    const leave = (): void => {
+      setMenuPinned(false)
+      leaveControls()
+      window.api.setClickThrough(true)
+    }
     document.addEventListener('mouseleave', leave)
     return () => {
       window.removeEventListener('mousemove', evaluate)
       document.removeEventListener('mouseleave', leave)
       if (frame) window.cancelAnimationFrame(frame)
+      if (hoverTimer.current) window.clearTimeout(hoverTimer.current)
     }
   }, [])
 
@@ -264,8 +313,8 @@ export function PetApp(): JSX.Element | null {
 
   const phase = state?.phase ?? 'WORKING'
   const avatarState = visualState(phase)
-  const nudging = bubble?.group === 'redirect'
-  const motion = nudging ? 'tilt' : avatar?.motion[avatarState] ?? 'breathe'
+  const nudgeKind = bubble?.group === 'blink' ? 'blink' : bubble?.group === 'redirect' ? 'redirect' : null
+  const motion = nudgeKind === 'redirect' ? 'tilt' : avatar?.motion[avatarState] ?? 'breathe'
   const streamImage = avatar && !avatar.builtin ? avatar.states[avatarState] ?? avatar.fallback : null
 
   const resolve = (raw: string): string =>
@@ -281,7 +330,7 @@ export function PetApp(): JSX.Element | null {
 
   const onPointerDown = (event: ReactPointerEvent): void => {
     if (event.button !== 0) return
-    if ((event.target as HTMLElement).closest('button')) return
+    if ((event.target as HTMLElement).closest('.actions-dock')) return
     drag.current = {
       offsetX: event.clientX,
       offsetY: event.clientY,
@@ -308,8 +357,12 @@ export function PetApp(): JSX.Element | null {
     if (!current) return
     drag.current = null
     setDragging(false)
-    window.api.savePetPosition()
-    if (!current.moved) primaryAction()
+    if (current.moved) {
+      window.api.savePetPosition()
+      syncQuadrant(settingsRef.current)
+    } else {
+      primaryAction()
+    }
     try {
       ;(event.currentTarget as HTMLElement).releasePointerCapture(event.pointerId)
     } catch {
@@ -317,23 +370,30 @@ export function PetApp(): JSX.Element | null {
     }
   }
 
+  const onContextMenu = (event: ReactMouseEvent): void => {
+    event.preventDefault()
+    setMenuPinned((prev) => !prev)
+    enterControls()
+  }
+
+  const runAction = (fn: () => void): void => {
+    setMenuPinned(false)
+    fn()
+  }
+
   if (!state || !avatar) {
     return <div className="pet-loading" />
   }
 
-  const corner = settings?.corner ?? 'bottom-right'
-  const horizontal = corner === 'top-left' || corner === 'bottom-left' ? 'left' : 'right'
-  const vertical = corner === 'top-left' || corner === 'top-right' ? 'top' : 'bottom'
-
   const bubbleText = bubble ? resolve(bubble.raw) : ''
   const isCounting = phase === 'BREAK_COUNTDOWN'
-  const showActions = hovered || dragging
+  const showActions = hovered || menuPinned || dragging
 
   const snoozeAvailable = phase === 'ALERT' || phase === 'BREAK_COUNTDOWN' || phase === 'SNOOZED'
   const skipAvailable = phase === 'ALERT' || phase === 'BREAK_COUNTDOWN' || phase === 'SNOOZED' || phase === 'PAUSED'
 
   return (
-    <div className={`pet-root phase-${phase.toLowerCase()} corner-${vertical} corner-${horizontal}`}>
+    <div className={`pet-root phase-${phase.toLowerCase()} corner-${quadrant.vertical} corner-${quadrant.horizontal}`}>
       {bubble ? (
         <div key={bubble.key} className={`bubble bubble-${bubble.group} ${isCounting ? 'bubble-counting' : ''}`}>
           {isCounting ? (
@@ -349,45 +409,78 @@ export function PetApp(): JSX.Element | null {
       <div
         className={`control-zone ${showActions ? 'show-actions' : ''} ${dragging ? 'dragging' : ''}`}
         data-interactive="true"
-        onMouseEnter={() => setHovered(true)}
-        onMouseLeave={() => setHovered(false)}
+        onMouseEnter={enterControls}
+        onMouseLeave={leaveControls}
       >
-        <div className="actions" aria-hidden={!showActions}>
-          {phase === 'ALERT' || phase === 'WORKING' || phase === 'SNOOZED' ? (
+        <div
+          className="actions-dock"
+          data-interactive="true"
+          aria-hidden={!showActions}
+          onMouseEnter={enterControls}
+          onMouseLeave={leaveControls}
+        >
+          <div className="actions" data-interactive="true">
+            {phase === 'ALERT' || phase === 'WORKING' || phase === 'SNOOZED' ? (
+              <button
+                type="button"
+                className="action primary"
+                onClick={() => runAction(() => window.api.startBreak())}
+                title="Start eye break"
+              >
+                <IconEye size={13} />
+                <span>Break</span>
+              </button>
+            ) : null}
+            {phase === 'PAUSED' ? (
+              <button
+                type="button"
+                className="action primary"
+                onClick={() => runAction(() => window.api.resume())}
+                title="Resume timer"
+              >
+                <IconPlay size={13} />
+                <span>Resume</span>
+              </button>
+            ) : null}
+            {phase === 'WORKING' ? (
+              <button
+                type="button"
+                className="action"
+                onClick={() => runAction(() => window.api.pause())}
+                title="Pause timer"
+              >
+                <IconPause size={13} />
+              </button>
+            ) : null}
+            {snoozeAvailable ? (
+              <button
+                type="button"
+                className="action"
+                onClick={() => runAction(() => window.api.snooze())}
+                title="Snooze 5 min"
+              >
+                <IconSnooze size={13} />
+              </button>
+            ) : null}
+            {skipAvailable ? (
+              <button
+                type="button"
+                className="action"
+                onClick={() => runAction(() => window.api.skip())}
+                title="Skip break"
+              >
+                <IconSkip size={13} />
+              </button>
+            ) : null}
             <button
               type="button"
-              className="action primary"
-              onClick={() => window.api.startBreak()}
-              title="Start eye break"
+              className="action"
+              onClick={() => runAction(() => window.api.openSettings())}
+              title="Preferences"
             >
-              <IconEye size={13} />
-              <span>Break</span>
+              <IconSettings size={13} />
             </button>
-          ) : null}
-          {phase === 'PAUSED' ? (
-            <button type="button" className="action primary" onClick={() => window.api.resume()} title="Resume timer">
-              <IconPlay size={13} />
-              <span>Resume</span>
-            </button>
-          ) : null}
-          {phase === 'WORKING' ? (
-            <button type="button" className="action" onClick={() => window.api.pause()} title="Pause timer">
-              <IconPause size={13} />
-            </button>
-          ) : null}
-          {snoozeAvailable ? (
-            <button type="button" className="action" onClick={() => window.api.snooze()} title="Snooze 5 min">
-              <IconSnooze size={13} />
-            </button>
-          ) : null}
-          {skipAvailable ? (
-            <button type="button" className="action" onClick={() => window.api.skip()} title="Skip break">
-              <IconSkip size={13} />
-            </button>
-          ) : null}
-          <button type="button" className="action" onClick={() => window.api.openSettings()} title="Preferences">
-            <IconSettings size={13} />
-          </button>
+          </div>
         </div>
 
         <div
@@ -397,7 +490,8 @@ export function PetApp(): JSX.Element | null {
           onPointerMove={onPointerMove}
           onPointerUp={endDrag}
           onPointerCancel={endDrag}
-          title="Click to start break · drag to move"
+          onContextMenu={onContextMenu}
+          title="Click to start break · drag to move · right-click for menu"
         >
           <svg className={`progress-ring ring-${phase.toLowerCase()}`} viewBox="0 0 128 128" aria-hidden="true">
             <circle className="ring-track" cx="64" cy="64" r={RING_RADIUS} />
@@ -414,7 +508,7 @@ export function PetApp(): JSX.Element | null {
             {streamImage ? (
               <img className="avatar-image" src={streamImage} alt={avatar.name} draggable={false} />
             ) : (
-              <BuiltinAvatar id={avatar.id} state={avatarState} />
+              <BuiltinAvatar id={avatar.id} state={avatarState} nudgeKind={nudgeKind} />
             )}
           </div>
           {settings && !settings.soundEnabled ? (
