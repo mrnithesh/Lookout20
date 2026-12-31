@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import type { AvatarPack, Corner, Settings } from '@shared/types'
 import { BuiltinAvatar } from '@renderer/shared/BuiltinAvatar'
+import { DitherWave } from '@renderer/shared/DitherWave'
 import { IconCamera, IconEye, IconSpark } from '@renderer/shared/Icons'
 
 interface OnboardingProps {
@@ -55,20 +56,23 @@ export function Onboarding({
 
   return (
     <div className="onboarding-shell">
+      <div className="onboarding-backdrop-wave" aria-hidden="true">
+        <DitherWave width={480} height={180} step={6} variant="corner" />
+      </div>
       <div className="onboarding-card">
         <div className="onboarding-top">
           <div className="onboarding-steps" role="tablist" aria-label="Setup steps">
             <button type="button" className={`step-pill ${step === 1 ? 'active' : step > 1 ? 'done' : ''}`} onClick={() => setStep(1)}>
               <IconSpark size={13} />
-              <span>1. Companion</span>
+              <span>Companion</span>
             </button>
             <button type="button" className={`step-pill ${step === 2 ? 'active' : step > 2 ? 'done' : ''}`} onClick={() => setStep(2)}>
               <IconEye size={13} />
-              <span>2. Rhythm</span>
+              <span>Rhythm</span>
             </button>
             <button type="button" className={`step-pill ${step === 3 ? 'active' : ''}`} onClick={() => setStep(3)}>
               <IconCamera size={13} />
-              <span>3. Camera</span>
+              <span>Camera</span>
             </button>
           </div>
           <button type="button" className="btn-link" onClick={() => void onComplete()}>

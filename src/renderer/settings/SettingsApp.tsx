@@ -14,6 +14,7 @@ import type {
 } from '@shared/types'
 import { AVATAR_STATES, MESSAGE_GROUPS } from '@shared/types'
 import { BuiltinAvatar } from '@renderer/shared/BuiltinAvatar'
+import { DitherWave } from '@renderer/shared/DitherWave'
 import { playChime } from '@renderer/shared/audio'
 import {
   IconCamera,
@@ -619,6 +620,10 @@ export function SettingsApp(): JSX.Element {
           </button>
         </nav>
 
+        <div className="sidebar-motif" aria-hidden="true">
+          <DitherWave width={236} height={74} step={5} variant="ribbon" />
+        </div>
+
         <div className="sidebar-foot">
           <span className="version">v{boot.version}</span>
           <button type="button" className="btn-link danger" onClick={() => window.api.quit()}>
@@ -902,16 +907,16 @@ export function SettingsApp(): JSX.Element {
               </button>
             </div>
 
-            <div className="stats-grid">
-              <div className="stat-box">
+            <div className="stats-band">
+              <div className="stat-item">
                 <strong>{state?.breaksToday ?? 0}</strong>
                 <span>Breaks today</span>
               </div>
-              <div className="stat-box">
+              <div className="stat-item">
                 <strong>{state?.streak ?? 0}</strong>
                 <span>Day streak</span>
               </div>
-              <div className="stat-box">
+              <div className="stat-item">
                 <strong>{state?.totalBreaks ?? 0}</strong>
                 <span>All-time breaks</span>
               </div>

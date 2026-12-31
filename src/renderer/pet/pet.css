@@ -1,13 +1,3 @@
-:root {
-  --surface: rgba(255, 255, 255, 0.96);
-  --surface-border: rgba(24, 24, 27, 0.1);
-  --ink: #18181b;
-  --muted: #6b6b65;
-  --pine: #2d6a56;
-  --amber: #c26d1f;
-  --shadow: 0 8px 24px rgba(15, 23, 42, 0.12), 0 1px 3px rgba(15, 23, 42, 0.08);
-}
-
 * {
   box-sizing: border-box;
 }
@@ -22,9 +12,10 @@ body,
 }
 
 body {
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+  font-family: var(--font-sans);
   user-select: none;
   -webkit-user-select: none;
+  -webkit-font-smoothing: antialiased;
 }
 
 button {
@@ -65,14 +56,14 @@ button {
 
 .bubble {
   position: relative;
-  max-width: 248px;
-  background: var(--surface);
-  color: var(--ink);
-  border: 1px solid var(--surface-border);
+  max-width: 252px;
+  background: rgba(251, 242, 228, 0.97);
+  color: var(--navy);
+  border: 1px solid rgba(22, 38, 63, 0.16);
   border-radius: 14px;
-  padding: 10px 13px;
-  box-shadow: var(--shadow);
-  animation: bubble-in 160ms cubic-bezier(0.2, 0.9, 0.3, 1.15);
+  padding: 11px 14px;
+  box-shadow: var(--shadow-md);
+  animation: bubble-in 180ms var(--ease-out);
 }
 
 .corner-bottom.corner-right .bubble {
@@ -91,37 +82,43 @@ button {
 .bubble-text {
   margin: 0;
   font-size: 12.5px;
-  line-height: 1.4;
-  font-weight: 450;
+  line-height: 1.42;
+  font-weight: 500;
+  color: var(--ink);
 }
 
 .bubble-alert {
-  border-color: rgba(194, 109, 31, 0.35);
+  background: var(--navy);
+  border-color: var(--navy);
+}
+
+.bubble-alert .bubble-text {
+  color: var(--cream);
 }
 
 .bubble-counting {
-  border-color: rgba(45, 106, 86, 0.3);
-  min-width: 152px;
+  border-color: rgba(22, 38, 63, 0.24);
+  min-width: 158px;
 }
 
 .bubble-counting .bubble-text {
   font-size: 11.5px;
   color: var(--muted);
-  margin-top: 2px;
+  margin-top: 3px;
 }
 
 .bubble-redirect {
-  border-color: rgba(194, 109, 31, 0.45);
-  background: #fffbf5;
+  border-color: rgba(176, 78, 49, 0.55);
+  background: #f9ead7;
 }
 
 .bubble-redirect .bubble-text {
-  font-weight: 550;
-  color: #92400e;
+  font-weight: 600;
+  color: var(--accent-text);
 }
 
 .bubble-blink {
-  border-color: rgba(45, 106, 86, 0.32);
+  border-color: rgba(203, 135, 72, 0.55);
 }
 
 .countdown {
@@ -131,23 +128,25 @@ button {
 }
 
 .countdown-number {
-  font-size: 28px;
+  font-family: var(--font-display);
+  font-size: 32px;
   font-weight: 700;
-  letter-spacing: -0.03em;
+  letter-spacing: -0.035em;
   line-height: 1;
-  color: var(--pine);
+  color: var(--navy);
   font-variant-numeric: tabular-nums;
 }
 
 .countdown-unit {
-  font-size: 11px;
-  color: var(--muted);
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--accent-text);
 }
 
 @keyframes bubble-in {
   from {
     opacity: 0;
-    transform: translateY(4px) scale(0.97);
+    transform: translateY(5px) scale(0.97);
   }
   to {
     opacity: 1;
@@ -183,11 +182,11 @@ button {
   display: grid;
   place-items: center;
   transform-origin: center bottom;
-  filter: drop-shadow(0 6px 12px rgba(15, 23, 42, 0.18));
+  filter: drop-shadow(0 6px 12px rgba(22, 38, 63, 0.2));
 }
 
 .avatar-wrap[data-state='sleeping'] {
-  opacity: 0.88;
+  opacity: 0.86;
 }
 
 .avatar-image {
@@ -210,30 +209,33 @@ button {
 
 .ring-track {
   fill: none;
-  stroke: rgba(24, 24, 27, 0.08);
+  stroke: rgba(22, 38, 63, 0.14);
   stroke-width: 2.5;
 }
 
 .ring-progress {
   fill: none;
-  stroke: rgba(24, 24, 27, 0.35);
-  stroke-width: 3;
+  stroke: var(--navy);
+  stroke-width: 3.5;
   stroke-linecap: round;
   transition: stroke-dashoffset 0.2s linear, stroke 0.3s ease;
 }
 
 .ring-alert .ring-progress {
-  stroke: var(--amber);
+  stroke: var(--terracotta);
 }
 
-.ring-break_countdown .ring-progress,
+.ring-break_countdown .ring-progress {
+  stroke: var(--ochre);
+}
+
 .ring-happy .ring-progress {
-  stroke: var(--pine);
+  stroke: var(--navy);
 }
 
 .ring-paused .ring-progress,
 .ring-snoozed .ring-progress {
-  stroke: rgba(107, 107, 101, 0.4);
+  stroke: rgba(203, 135, 72, 0.55);
 }
 
 /* Flush invisible bridge around the pill bar so moving cursor from pet to buttons never drops hover */
@@ -245,7 +247,7 @@ button {
   opacity: 0;
   visibility: hidden;
   pointer-events: none;
-  transition: opacity 140ms ease, visibility 0s linear 140ms;
+  transition: opacity 150ms var(--ease-out), visibility 0s linear 150ms;
   z-index: 5;
 }
 
@@ -263,18 +265,18 @@ button {
   opacity: 1;
   visibility: visible;
   pointer-events: auto;
-  transition: opacity 140ms ease, visibility 0s;
+  transition: opacity 150ms var(--ease-out), visibility 0s;
 }
 
 .actions {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 3px;
   padding: 4px;
   border-radius: 999px;
-  background: var(--surface);
-  border: 1px solid var(--surface-border);
-  box-shadow: var(--shadow);
+  background: var(--navy);
+  border: 1px solid rgba(246, 231, 210, 0.16);
+  box-shadow: var(--shadow-lg);
 }
 
 .action {
@@ -288,40 +290,47 @@ button {
   border-radius: 999px;
   border: none;
   background: transparent;
-  color: var(--ink);
+  color: rgba(246, 231, 210, 0.88);
   font-size: 11.5px;
-  font-weight: 500;
+  font-weight: 600;
   cursor: pointer;
   white-space: nowrap;
-  transition: background 110ms ease, color 110ms ease;
+  transition: background 120ms var(--ease-out), color 120ms var(--ease-out);
 }
 
 .action:hover {
-  background: rgba(24, 24, 27, 0.07);
+  background: rgba(246, 231, 210, 0.14);
+  color: var(--cream);
 }
 
 .action.primary {
-  background: var(--pine);
-  color: #ffffff;
-  padding: 0 10px;
+  background: var(--terracotta);
+  color: var(--cream);
+  padding: 0 11px;
 }
 
 .action.primary:hover {
-  background: #245545;
+  background: var(--accent-hover);
 }
 
 .muted-badge {
   position: absolute;
   right: 6px;
   bottom: 6px;
-  width: 20px;
-  height: 20px;
+  width: 22px;
+  height: 22px;
   border-radius: 50%;
   background: var(--surface);
-  border: 1px solid var(--surface-border);
-  color: var(--muted);
+  border: 1px solid var(--border-strong);
+  color: var(--navy);
   display: grid;
   place-items: center;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.1);
+  box-shadow: var(--shadow-sm);
   pointer-events: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bubble {
+    animation: none;
+  }
 }
