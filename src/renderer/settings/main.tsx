@@ -1,6 +1,7 @@
 import React from 'react'
 import ReactDOM from 'react-dom/client'
 import { SettingsApp } from './SettingsApp'
+import '@renderer/shared/theme.css'
 import './settings.css'
 import '@renderer/shared/avatars.css'
 

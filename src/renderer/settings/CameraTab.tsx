@@ -137,8 +137,10 @@ export function CameraTab({
   return (
     <div className="tab-panel">
       <div className="panel-head">
-        <h2>Camera awareness</h2>
-        <p>Optional on-device detection. Video stays in memory and is never saved, recorded, or uploaded.</p>
+        <div>
+          <h2>Camera awareness</h2>
+          <p>Optional on-device detection. Video stays in memory and is never saved, recorded, or uploaded.</p>
+        </div>
       </div>
 
       <div className="section-block">

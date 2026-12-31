@@ -84,7 +84,7 @@ function Eyes({
 
 function Zzz(): JSX.Element {
   return (
-    <g className="zzz" fill="#7c93b8" fontFamily="system-ui, sans-serif" fontWeight={700}>
+    <g className="zzz" fill="#16263f" opacity="0.65" fontFamily="system-ui, sans-serif" fontWeight={700}>
       <text x="90" y="34" fontSize="12">z</text>
       <text x="98" y="25" fontSize="9.5">z</text>
       <text x="104" y="18" fontSize="7.5">z</text>
@@ -94,7 +94,7 @@ function Zzz(): JSX.Element {
 
 function HorizonCue(): JSX.Element {
   return (
-    <g className="horizon-cue" fill="none" stroke="#2d6a56" strokeWidth="1.8" strokeLinecap="round">
+    <g className="horizon-cue" fill="none" stroke="#b04e31" strokeWidth="1.9" strokeLinecap="round">
       <path d="M97 22 L103 16 M103 16 H98.5 M103 16 V20.5" />
     </g>
   )
@@ -174,9 +174,9 @@ function Cat({ state, nudgeKind }: { state: AvatarState; nudgeKind?: 'blink' | '
       <ellipse cx="73" cy="105" rx="8" ry="5" fill="#fde9d0" />
 
       {state === 'alert' ? (
-        <g fill="#d97706">
+        <g fill="#b04e31">
           <circle cx="21" cy="24" r="2.2" />
-          <path d="M21 15 V20" stroke="#d97706" strokeWidth="2.2" strokeLinecap="round" />
+          <path d="M21 15 V20" stroke="#b04e31" strokeWidth="2.2" strokeLinecap="round" />
         </g>
       ) : null}
       {state === 'counting' || nudgeKind === 'redirect' ? <HorizonCue /> : null}
@@ -217,8 +217,8 @@ function Dog({ state, nudgeKind }: { state: AvatarState; nudgeKind?: 'blink' | '
       {/* Body + Collar */}
       <ellipse cx="60" cy="89" rx="25" ry="20" fill={`url(#${bodyGrad})`} />
       <ellipse cx="60" cy="91" rx="14" ry="13" fill="#f9e9d2" opacity="0.9" />
-      <path d="M40 77 Q60 83 80 77" stroke="#2d6a56" strokeWidth="5.5" strokeLinecap="round" fill="none" />
-      <circle cx="60" cy="83.5" r="3.6" fill="#eab308" />
+      <path d="M40 77 Q60 83 80 77" stroke="#16263f" strokeWidth="5.5" strokeLinecap="round" fill="none" />
+      <circle cx="60" cy="83.5" r="3.6" fill="#cb8748" />
 
       {/* Floppy ears */}
       <ellipse
@@ -281,16 +281,16 @@ function Blob({ state, nudgeKind }: { state: AvatarState; nudgeKind?: 'blink' | 
     <>
       <defs>
         <linearGradient id={grad} x1="0.15" y1="0" x2="0.85" y2="1">
-          <stop offset="0%" stopColor="#7ad9c3" />
-          <stop offset="100%" stopColor="#2e8f7b" />
+          <stop offset="0%" stopColor="#e2aa70" />
+          <stop offset="100%" stopColor="#cb8748" />
         </linearGradient>
       </defs>
 
       {/* Little sprout */}
       <g className={state === 'happy' || state === 'counting' ? 'pet-sprout-bob' : undefined}>
-        <path d="M60 28 Q60 17 65 13" stroke="#2d6a56" strokeWidth="2.6" strokeLinecap="round" fill="none" />
-        <ellipse cx="69" cy="14" rx="6.5" ry="3.8" fill="#52b788" transform="rotate(-22 69 14)" />
-        <ellipse cx="55" cy="16" rx="5.2" ry="3.2" fill="#74c69d" transform="rotate(24 55 16)" />
+        <path d="M60 28 Q60 17 65 13" stroke="#16263f" strokeWidth="2.6" strokeLinecap="round" fill="none" />
+        <ellipse cx="69" cy="14" rx="6.5" ry="3.8" fill="#b04e31" transform="rotate(-22 69 14)" />
+        <ellipse cx="55" cy="16" rx="5.2" ry="3.2" fill="#cb8748" transform="rotate(24 55 16)" />
       </g>
 
       {/* Squishy droplet body */}
@@ -300,20 +300,20 @@ function Blob({ state, nudgeKind }: { state: AvatarState; nudgeKind?: 'blink' | 
       />
 
       {/* Specular sheen */}
-      <ellipse cx="41" cy="45" rx="9" ry="5.5" fill="#ffffff" opacity="0.26" transform="rotate(-26 41 45)" />
+      <ellipse cx="41" cy="45" rx="9" ry="5.5" fill="#f6e7d2" opacity="0.34" transform="rotate(-26 41 45)" />
 
-      <Eyes state={state} nudgeKind={nudgeKind} color="#123830" cxLeft={46} cxRight={74} cy={64} scale={1.1} />
+      <Eyes state={state} nudgeKind={nudgeKind} color="#16263f" cxLeft={46} cxRight={74} cy={64} scale={1.1} />
 
       {/* Cheeks */}
-      <ellipse cx="35" cy="74" rx="5.5" ry="3" fill="#f79fad" opacity="0.45" />
-      <ellipse cx="85" cy="74" rx="5.5" ry="3" fill="#f79fad" opacity="0.45" />
+      <ellipse cx="35" cy="74" rx="5.5" ry="3" fill="#b04e31" opacity="0.28" />
+      <ellipse cx="85" cy="74" rx="5.5" ry="3" fill="#b04e31" opacity="0.28" />
 
       {state === 'happy' ? (
-        <path d="M51 77 Q60 88 69 77 Q60 81 51 77 Z" fill="#123830" />
+        <path d="M51 77 Q60 88 69 77 Q60 81 51 77 Z" fill="#16263f" />
       ) : state === 'alert' ? (
-        <ellipse cx="60" cy="80" rx="4.2" ry="5" fill="#123830" />
+        <ellipse cx="60" cy="80" rx="4.2" ry="5" fill="#16263f" />
       ) : (
-        <path d="M53.5 78 Q60 83 66.5 78" stroke="#123830" strokeWidth="2.4" fill="none" strokeLinecap="round" />
+        <path d="M53.5 78 Q60 83 66.5 78" stroke="#16263f" strokeWidth="2.4" fill="none" strokeLinecap="round" />
       )}
 
       {state === 'counting' || nudgeKind === 'redirect' ? <HorizonCue /> : null}
@@ -325,33 +325,33 @@ function Blob({ state, nudgeKind }: { state: AvatarState; nudgeKind?: 'blink' | 
 function Robot({ state, nudgeKind }: { state: AvatarState; nudgeKind?: 'blink' | 'redirect' | null }): JSX.Element {
   const uid = useId().replace(/:/g, '')
   const shellGrad = `${uid}-bot-shell`
-  const accent = state === 'alert' || nudgeKind === 'redirect' ? '#e59a3c' : '#58d5b3'
+  const accent = state === 'alert' || nudgeKind === 'redirect' ? '#b04e31' : '#cb8748'
 
   return (
     <>
       <defs>
         <linearGradient id={shellGrad} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor="#edf1f5" />
-          <stop offset="100%" stopColor="#cbd5e1" />
+          <stop offset="0%" stopColor="#fbf2e4" />
+          <stop offset="100%" stopColor="#e2d1b7" />
         </linearGradient>
       </defs>
 
       {/* Antenna */}
-      <path d="M60 15 V26" stroke="#8596a8" strokeWidth="3.2" strokeLinecap="round" />
+      <path d="M60 15 V26" stroke="#5a6b80" strokeWidth="3.2" strokeLinecap="round" />
       <circle cx="60" cy="12" r="4.8" fill={accent}>
         {state === 'alert' ? <animate attributeName="r" values="4.6;6.2;4.6" dur="0.9s" repeatCount="indefinite" /> : null}
       </circle>
 
       {/* Ear caps */}
-      <rect x="17" y="45" width="7" height="20" rx="3.5" fill="#94a3b8" />
-      <rect x="96" y="45" width="7" height="20" rx="3.5" fill="#94a3b8" />
+      <rect x="17" y="45" width="7" height="20" rx="3.5" fill="#9a8b77" />
+      <rect x="96" y="45" width="7" height="20" rx="3.5" fill="#9a8b77" />
 
       {/* Head */}
-      <rect x="23" y="26" width="74" height="58" rx="18" fill={`url(#${shellGrad})`} stroke="#b8c4d2" strokeWidth="1.2" />
+      <rect x="23" y="26" width="74" height="58" rx="18" fill={`url(#${shellGrad})`} stroke="#bfb09a" strokeWidth="1.2" />
 
       {/* Visor */}
-      <rect x="30" y="34" width="60" height="39" rx="11" fill="#172330" />
-      <rect x="35" y="38" width="16" height="4.5" rx="2.2" fill="#ffffff" opacity="0.1" />
+      <rect x="30" y="34" width="60" height="39" rx="11" fill="#16263f" />
+      <rect x="35" y="38" width="16" height="4.5" rx="2.2" fill="#f6e7d2" opacity="0.14" />
 
       <Eyes state={state} nudgeKind={nudgeKind} color={accent} cxLeft={48} cxRight={72} cy={52} scale={0.9} blink />
 
@@ -364,10 +364,10 @@ function Robot({ state, nudgeKind }: { state: AvatarState; nudgeKind?: 'blink' |
       )}
 
       {/* Compact torso + power core */}
-      <rect x="37" y="84" width="46" height="22" rx="9" fill={`url(#${shellGrad})`} stroke="#b8c4d2" strokeWidth="1.2" />
-      <circle cx="60" cy="95" r="4.2" fill={accent} opacity="0.88" />
-      <rect x="44" y="93.5" width="7" height="3" rx="1.5" fill="#94a3b8" />
-      <rect x="69" y="93.5" width="7" height="3" rx="1.5" fill="#94a3b8" />
+      <rect x="37" y="84" width="46" height="22" rx="9" fill={`url(#${shellGrad})`} stroke="#bfb09a" strokeWidth="1.2" />
+      <circle cx="60" cy="95" r="4.2" fill={accent} opacity="0.92" />
+      <rect x="44" y="93.5" width="7" height="3" rx="1.5" fill="#9a8b77" />
+      <rect x="69" y="93.5" width="7" height="3" rx="1.5" fill="#9a8b77" />
 
       {state === 'counting' || nudgeKind === 'redirect' ? <HorizonCue /> : null}
       {state === 'sleeping' ? <Zzz /> : null}
